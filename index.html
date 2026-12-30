@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Short Track Tactics: multiplayer test</title>
+<style>
+body{margin:0;padding:16px;background:#14161c;color:#fff;font:16px/1.4 system-ui,sans-serif;max-width:520px;margin-inline:auto}
+h1{font:italic 900 30px "Roboto Condensed","Arial Narrow",sans-serif;text-transform:uppercase;border-bottom:5px solid #7c3aed;padding-bottom:6px}
+.box{background:#1f222c;border-radius:10px;padding:12px;margin:12px 0}
+li{margin:4px 0}ul{list-style:none;padding:0;margin:0}
+.ok{color:#4ade80}.bad{color:#f87171}.wait{color:#aaa}
+pre{background:#0d0f14;padding:10px;border-radius:8px;overflow:auto;font-size:13px}
+button{font:italic 900 18px "Roboto Condensed","Arial Narrow",sans-serif;text-transform:uppercase;color:#fff;background:#7c3aed;border:0;border-radius:8px;padding:12px 16px;width:100%}
+button:disabled{opacity:.4}
+#flag{font:italic 900 34px "Roboto Condensed","Arial Narrow",sans-serif;text-align:center;border-radius:10px;padding:18px;background:#333;margin:12px 0}
+</style>
+</head>
+<body>
+<h1>Short Track Tactics</h1>
+<p>Multiplayer connection test. Open this same page on two devices.</p>
+<div class="box"><ul id="steps"></ul><div id="help"></div></div>
+<div id="flag">NOT CONNECTED</div>
+<button id="go" disabled>Change the flag for everyone</button>
+<div class="box"><b>In the room right now</b><ul id="who"></ul></div>
+<script type="module">
+const config={
+  apiKey: "AIzaSyBYlhfHOB26xXbepdaSiaHLq3o90gfrmKA",
+  authDomain: "short-track-tactics.firebaseapp.com",
+  databaseURL: "https://short-track-tactics-default-rtdb.firebaseio.com",
+  projectId: "short-track-tactics",
+  storageBucket: "short-track-tactics.firebasestorage.app",
+  messagingSenderId: "238876088996",
+  appId: "1:238876088996:web:1a0a6a1c456f6d86906431"
+};
+const $=id=>document.getElementById(id);
+const step=(id,cls,text)=>{let li=$('s_'+id);if(!li){li=document.createElement('li');li.id='s_'+id;$('steps').append(li)}li.className=cls;li.textContent=(cls==='ok'?'✓ ':cls==='bad'?'✗ ':'… ')+text};
+const help=h=>$('help').innerHTML=h;
+const RULES=`{
+  "rules": {
+    "rooms": {
+      "$room": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    }
+  }
+}`;
+const SIGNIN='<p>In the Firebase console: <b>Authentication</b>, then <b>Get started</b> if it asks, <b>Sign-in method</b>, <b>Anonymous</b>, turn it on and <b>Save</b>. Then reload this page.</p>';
+const rules=()=>help('<p>In the Firebase console: <b>Realtime Database</b>, then the <b>Rules</b> tab. Replace what is there with this, press <b>Publish</b>, and reload this page.</p><pre>'+RULES+'</pre>');
+async function run(){
+ let A,U,D;const V='https://www.gstatic.com/firebasejs/13.5.1/';
+ step('load','wait','Loading Firebase');
+ try{[A,U,D]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-database.js'].map(f=>import(V+f)))}
+ catch(e){step('load','bad','Firebase did not load');help('<p>Check the internet connection and reload.</p>');return}
+ step('load','ok','Firebase loaded');
+ const app=A.initializeApp(config),auth=U.getAuth(app),db=D.getDatabase(app);
+ step('auth','wait','Signing in as a guest');
+ let uid;
+ try{uid=(await U.signInAnonymously(auth)).user.uid}
+ catch(e){step('auth','bad','Guest sign-in failed ('+(e.code||e.message)+')');help(SIGNIN);return}
+ step('auth','ok','Signed in as a guest');
+ step('db','wait','Joining the test room');
+ // one entry per open page, so two tabs on one computer count as two
+ const car=1+Math.floor(Math.random()*99),room='rooms/test',mine=D.push(D.ref(db,room+'/players'));
+ const slow=setTimeout(()=>{step('db','bad','The database is not answering');help('<p>In the Firebase console, check that <b>Realtime Database</b> has been created (not just Firestore), then reload.</p>')},10000);
+ const fail=e=>{clearTimeout(slow);step('db','bad','The database said no ('+(e.code||e.message)+')');rules();$('go').disabled=true;$('flag').textContent='NOT CONNECTED';$('flag').style.background='#333'};
+ let flag='green';
+ D.onValue(D.ref(db,'.info/connected'),async s=>{if(!s.val())return;
+  try{await D.onDisconnect(mine).remove();await D.set(mine,{car,uid,at:D.serverTimestamp()});clearTimeout(slow);step('db','ok','Connected. You are car #'+car);help('');$('go').disabled=false}catch(e){fail(e)}});
+ D.onValue(D.ref(db,room+'/players'),s=>{const all=Object.entries(s.val()||{});$('who').replaceChildren(...all.map(([k,p])=>{const li=document.createElement('li');li.textContent='Car #'+Number(p.car)+(k===mine.key?' (this screen)':'');return li}))},fail);
+ D.onValue(D.ref(db,room+'/flag'),s=>{const v=s.val();flag=v&&v.colour==='yellow'?'yellow':'green';$('flag').textContent=flag==='yellow'?'CAUTION':'GREEN FLAG';$('flag').style.background=flag==='yellow'?'#facc15':'#16a34a';$('flag').style.color=flag==='yellow'?'#111':'#fff'},fail);
+ $('go').onclick=()=>D.set(D.ref(db,room+'/flag'),{colour:flag==='green'?'yellow':'green',by:car}).catch(fail);
+}
+run();
+</script>
+</body>
+</html>
