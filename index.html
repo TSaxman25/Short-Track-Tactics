@@ -12,6 +12,8 @@ li{margin:4px 0}ul{list-style:none;padding:0;margin:0}
 pre{background:#0d0f14;padding:10px;border-radius:8px;overflow:auto;font-size:13px}
 button{font:italic 900 18px "Roboto Condensed","Arial Narrow",sans-serif;text-transform:uppercase;color:#fff;background:#7c3aed;border:0;border-radius:8px;padding:12px 16px;width:100%}
 button:disabled{opacity:.4}
+#pick{display:flex;gap:8px;margin-top:8px}#pick input{flex:1;min-width:0;font:italic 900 26px "Roboto Condensed","Arial Narrow",sans-serif;text-align:center;color:#fff;background:#0d0f14;border:2px solid #7c3aed;border-radius:8px;padding:6px}
+#pick button{width:auto}#said{margin:8px 0 0;min-height:1.4em}
 #flag{font:italic 900 34px "Roboto Condensed","Arial Narrow",sans-serif;text-align:center;border-radius:10px;padding:18px;background:#333;margin:12px 0}
 </style>
 </head>
@@ -19,6 +21,7 @@ button:disabled{opacity:.4}
 <h1>Short Track Tactics</h1>
 <p>Multiplayer connection test. Open this same page on two devices.</p>
 <div class="box"><ul id="steps"></ul><div id="help"></div></div>
+<div class="box"><b>Your car number</b><form id="pick"><input id="num" inputmode="numeric" maxlength="2" placeholder="0-99" autocomplete="off" aria-label="Car number" disabled><button id="take" disabled>Take it</button></form><p id="said" aria-live="polite">First come, first served.</p></div>
 <div id="flag">NOT CONNECTED</div>
 <button id="go" disabled>Change the flag for everyone</button>
 <div class="box"><b>In the room right now</b><ul id="who"></ul></div>
@@ -61,13 +64,38 @@ async function run(){
  step('auth','ok','Signed in as a guest');
  step('db','wait','Joining the test room');
  // one entry per open page, so two tabs on one computer count as two
- const car=1+Math.floor(Math.random()*99),room='rooms/test',mine=D.push(D.ref(db,room+'/players'));
+ const room='rooms/test',mine=D.push(D.ref(db,room+'/players'));let car=null,busy=false;
+ const said=(text,cls='')=>{$('said').textContent=text;$('said').className=cls};
+ const can=on=>{for(const id of['num','take','go'])$(id).disabled=!on};
  const slow=setTimeout(()=>{step('db','bad','The database is not answering');help('<p>In the Firebase console, check that <b>Realtime Database</b> has been created (not just Firestore), then reload.</p>')},10000);
- const fail=e=>{clearTimeout(slow);step('db','bad','The database said no ('+(e.code||e.message)+')');rules();$('go').disabled=true;$('flag').textContent='NOT CONNECTED';$('flag').style.background='#333'};
+ const fail=e=>{clearTimeout(slow);step('db','bad','The database said no ('+(e.code||e.message)+')');rules();can(false);$('flag').textContent='NOT CONNECTED';$('flag').style.background='#333'};
  let flag='green';
+ // a number belongs to whoever gets it first: the database only hands it over if nobody holds it
+ const numRef=n=>D.ref(db,room+'/numbers/n'+n);
+ async function claim(n){
+  const r=await D.runTransaction(numRef(n),holder=>holder===null||holder===mine.key?mine.key:undefined,{applyLocally:false});
+  if(!r.committed)return false;
+  await D.onDisconnect(numRef(n)).remove();
+  const old=car;car=n;
+  await D.set(mine,{car,uid,at:D.serverTimestamp()});
+  if(old!==null&&old!==n){await D.onDisconnect(numRef(old)).cancel();await D.remove(numRef(old))}
+  $('num').value=car;try{localStorage.setItem('stt-car',car)}catch(e){}
+  return true}
+ // the number you had last time if it is free, otherwise any free one
+ async function firstNumber(){
+  let want=car;if(want===null)try{want=localStorage.getItem('stt-car')}catch(e){}
+  if(want!==null&&await claim(want))return;
+  for(let k=0;k<30;k++)if(await claim(String(1+Math.floor(Math.random()*99))))return;
+  said('Could not find a free number. Type one in.','bad')}
  D.onValue(D.ref(db,'.info/connected'),async s=>{if(!s.val())return;
-  try{await D.onDisconnect(mine).remove();await D.set(mine,{car,uid,at:D.serverTimestamp()});clearTimeout(slow);step('db','ok','Connected. You are car #'+car);help('');$('go').disabled=false}catch(e){fail(e)}});
- D.onValue(D.ref(db,room+'/players'),s=>{const all=Object.entries(s.val()||{});$('who').replaceChildren(...all.map(([k,p])=>{const li=document.createElement('li');li.textContent='Car #'+Number(p.car)+(k===mine.key?' (this screen)':'');return li}))},fail);
+  try{await D.onDisconnect(mine).remove();await firstNumber();clearTimeout(slow);step('db','ok','Connected'+(car===null?'':'. You are car #'+car));help('');can(true)}catch(e){fail(e)}});
+ $('pick').onsubmit=async e=>{e.preventDefault();const n=$('num').value.trim();
+  if(!/^\d{1,2}$/.test(n)){said('Type a number from 0 to 99.','bad');return}
+  if(busy)return;if(n===car){said('You already have #'+n+'.');return}
+  busy=true;$('take').disabled=true;
+  try{if(await claim(n)){said('You are now car #'+n+'.','ok');step('db','ok','Connected. You are car #'+n)}else{said('#'+n+' is taken. You are still #'+car+'.','bad');$('num').value=car}}catch(e){fail(e)}
+  busy=false;$('take').disabled=$('go').disabled};
+ D.onValue(D.ref(db,room+'/players'),s=>{const all=Object.entries(s.val()||{});$('who').replaceChildren(...all.map(([k,p])=>{const li=document.createElement('li');li.textContent='Car #'+String(p.car).slice(0,2)+(k===mine.key?' (this screen)':'');return li}))},fail);
  D.onValue(D.ref(db,room+'/flag'),s=>{const v=s.val();flag=v&&v.colour==='yellow'?'yellow':'green';$('flag').textContent=flag==='yellow'?'CAUTION':'GREEN FLAG';$('flag').style.background=flag==='yellow'?'#facc15':'#16a34a';$('flag').style.color=flag==='yellow'?'#111':'#fff'},fail);
  $('go').onclick=()=>D.set(D.ref(db,room+'/flag'),{colour:flag==='green'?'yellow':'green',by:car}).catch(fail);
 }
