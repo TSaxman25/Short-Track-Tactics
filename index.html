@@ -637,13 +637,13 @@ ev('Berlin','Berlin',200,{breaks:[100],gb:1,date:'Aug 10',guess:1}),ev('Slinger'
 ...['Five Flags','Nashville Fairgrounds','Winchester','Dominion','Toledo','Madison','Cordele','Montgomery','Mobile'].map(t=>({...ev(t,t,100),id:'at '+t,other:1}))];
 const eventOf=id=>EVENTS.find(e=>e.id===id)||EVENTS.find(e=>e.id==='at Five Flags');
 const LENGTHS={full:['Full distance',1],half:['Half',.5],quarter:['Quarter',.25]};
-const raceLaps=()=>eventOf(S.event).other&&S.raceLen?S.raceLen:Math.max(20,Math.round(eventOf(S.event).laps*LENGTHS[S.len||'full'][1]));
+const raceLaps=()=>S.mp?S.mp.laps:eventOf(S.event).other&&S.raceLen?S.raceLen:Math.max(20,Math.round(eventOf(S.event).laps*LENGTHS[S.len||'full'][1]));
 
 // tire allotment, counting the set the car starts on. Track races go by length: a set under 100 laps, two sets through 150, then three sets
 const lapTires=laps=>laps<100?4:laps<=150?8:12;
 const tiresFor=(e,laps)=>e.other?lapTires(laps):e.tires;
-const sparesFor=t=>{if(isCup())return{L:(t-4)/2,R:(t-4)/2};const L=t>=12?4:(t-4)/2;return{L,R:t-4-L}};
-const raceTires=()=>isCup()?eventOf(S.event).tires:tiresFor(eventOf(S.event),raceLaps());
+const sparesFor=t=>{if(S.mp?.picked)return{L:(t-4)/2,R:(t-4)/2};if(isCup())return{L:(t-4)/2,R:(t-4)/2};const L=t>=12?4:(t-4)/2;return{L,R:t-4-L}};
+const raceTires=()=>S.mp?.tires?S.mp.tires:isCup()?eventOf(S.event).tires:tiresFor(eventOf(S.event),raceLaps());
 const spareText=()=>{const s=sparesFor(raceTires());return s.L+s.R?`the set on the car plus ${s.R} right sides and ${s.L} left sides in the pits`:'only the set on the car, so no tire changes'};
 
 // ---------- tires ----------
@@ -998,6 +998,7 @@ function moveField(dt=0){
  const yellow=S.race.flag==='yellow',byN=new Map(S.race.order.map(c=>[c.n,c])),rowLane=n=>byN.get(n)?.rl??(grid.get(n)%2)^(S.race.leadTop?1:0),rowOf=n=>byN.get(n)?.row??grid.get(n)>>1;
  const fOf=n=>{const f=tOf(n);if(!form||!grid.has(n))return f;const d=u-(yellow?grid.get(n)*step:rowOf(n)*step*(packRace()?27/PK.DRAW:1))-f;return f+(d-Math.round(d))*form};
  const pack=packRace()&&S.race.flag==='green'&&!R.crash?R.pack||packBuild(S.race):null,L0=+svg.dataset.unit*6,pk=new Map();
+ if(S.mp&&S.race.flag==='green'&&S.race.green>0&&!R.crash)window.mpPack?.(pk,u,step,dt);
  if(pack){if(!S.race.pit&&u*T>pack.clock)packRun(pack,u*T-pack.clock,.05);
   // rows are spread out so the dots can be told apart; a car that has lost the pack is shown at its true distance
   const on=pack.cars.filter(x=>!x.c.out),lead=Math.max(...on.filter(x=>!x.c.down).map(x=>x.s)),lapFt=T*PK.V;
@@ -1434,7 +1435,7 @@ function pitEnds(lane,L=+$('raceSvg').dataset.unit*6){if(lane.ends)return lane.e
 // ----- the show: the field slows, a pace car picks up the leader, single file, down pit road, the cone, double up to the line -----
 // The player has until his car reaches pit road to set the stop. Nobody jumps: every car drives to its next spot
 const HOLD=.18; // the least run to the line left for the field to double up in after the last pick
-const cauActive=()=>{const rc=S.race,p=rc?.pit;return!!rc&&!R.auto&&!stillMotion()&&rc.flag==='yellow'&&(rc.form?true:!!p&&!p.dnf&&(p.choose||!isCup()||!p.late&&!p.green))};
+const cauActive=()=>{const rc=S.race,p=rc?.pit;if(S.mp)return!!rc&&rc.flag==='yellow'&&!!rc.form&&!stillMotion();return!!rc&&!R.auto&&!stillMotion()&&rc.flag==='yellow'&&(rc.form?true:!!p&&!p.dnf&&(p.choose||!isCup()||!p.late&&!p.green))};
 const cauLap=()=>!!(isCup()&&R?.cau&&R.cau.rc===S.race&&(R.cau.phase==='slow'||R.cau.phase==='lap')&&S.race.pit&&!S.race.pit.choose);
 const wrap1=v=>((v%1)+1)%1, wrapS=v=>v-Math.round(v);
 // remember where each car was last drawn, so a yellow starts from there
@@ -1447,7 +1448,7 @@ function cauState(){const rc=S.race,id=rc.cautions;let C=R.cau;
  if(C.phase!=='circle'&&(rc.form||rc.pit?.choose||!rc.pit))C.phase='circle';
  return C}
 function drawCaution(svg,r,L,road,dt){
- const rc=S.race,C=cauState(),go=rc.paused?0:dt,cup=isCup(),unit=+svg.dataset.unit,len=geoLen(),gapF=2.35*L/len,rowF=gapF*(packRace()?27/PK.DRAW:1);
+ const rc=S.race,C=cauState(),go=rc.paused?0:dt*(S.mp?3:1),cup=isCup(),unit=+svg.dataset.unit,len=geoLen(),gapF=2.35*L/len,rowF=gapF*(packRace()?27/PK.DRAW:1);
  const line=rc.order.filter(c=>!c.out),lane=cup?pitStalls(pitLane(r,L,road),L):null,mi=cup?CT[S.track].mi:0;
  // caution speed in laps a second, at whatever speed the player is watching
  const sim=real()?1:rc.speed,v=paceFactor()/Math.min(3,sim)*sim/laptime(),race=sim/laptime(),rate=cup?v/(paceMph()/3600/mi):sim;
@@ -1508,7 +1509,7 @@ function drawCaution(svg,r,L,road,dt){
    // all picked: the next time by the line it goes green
    if(!K.final&&worst<rowF*2.5){K.final=true;F.d=wrap1(-K.lead);const need=Math.max(HOLD,cup?wrap1(-inAt)+.04:0);while(F.d<need)F.d+=1}
    else if(K.final){F.d-=step*v;
-    if(F.d<=0){R.from=new Map(C.at);R.pc=P.lane?{d:P.lane.d}:null;rc.form=null;rc.flag='green';rc.green=0;R.m=null;R.prev=null;R.u=0;R.cau=null;R.pits=null;R.rejoin=null;R.ff=null;R.pack=null;save();draw();return}}}}
+    if(F.d<=0&&S.mp)R.coneDone=rc.cautions;else if(F.d<=0){R.from=new Map(C.at);R.pc=P.lane?{d:P.lane.d}:null;rc.form=null;rc.flag='green';rc.green=0;R.m=null;R.prev=null;R.u=0;R.cau=null;R.pits=null;R.rejoin=null;R.ff=null;R.pack=null;save();draw();return}}}}
  if(P.lane)P.lane.d+=go*v*len;
  C.blend=Math.min(1,C.blend+go/1.2);
  // draw them
@@ -1799,7 +1800,7 @@ function buyTires(){const I=inv(),B=shopBox(),n=I.bought,air=(r,l)=>((I.mock[r]-
 // ----- race allotment for one weekend -----
 function newPrep(){
  const I=inv(),total=raceTires(),sp=sparesFor(total),quali=PLAN[S.type].some(x=>x==='tech'),B={track:S.track,quali,mock:{...I.mock},t:{},sets:{},on:null,car:null,taken:{LF:0,RF:0,LR:0,RR:0},jobs:{}};
- const derbyWeek=S.event==='Snowball Derby'&&S.type!=='practice',race=PLAN[S.type].includes('race');
+ const derbyWeek=!!S.mp||S.event==='Snowball Derby'&&S.type!=='practice',race=PLAN[S.type].includes('race');
  if(!derbyWeek)for(const k of broughtKeys()){B.sets[k]=JSON.parse(JSON.stringify(I.sets[k]));for(const x of Object.values(B.sets[k].c))B.t[x.id]={...I.t[x.id]}}
  // the Derby hands you three practice sets at the track
  if(derbyWeek&&PLAN[S.type].some(x=>x[0]==='p'&&x!=='pre'))for(let i=0;i<3;i++){const air=(r,l)=>((B.mock[r]-REF.R)-(B.mock[l]-REF.L))/16,lf=newTire('L',rnd(82.9,83.55)),lr=newTire('L',rnd(82.9,83.55));
@@ -1812,7 +1813,7 @@ function newPrep(){
   // spread the spares over sets: rights in pairs, a left front and left rear while they last
   const left=race?{LR:Math.ceil(sp.L/2),LF:Math.floor(sp.L/2),RR:Math.ceil(sp.R/2),RF:Math.floor(sp.R/2)}:{LR:0,LF:0,RR:0,RF:0};
   for(let i=0;i<Math.max(...Object.values(left));i++){const has=C.filter(c=>i<left[c]);
-   B.sets['p'+i]={kind:'pit',name:`Pit set ${'ABCDEF'[i]}${has.length<4?` (${has.join(', ')})`:''}`,laps:0,c:blank(has)}}
+   B.sets['p'+i]={kind:'pit',name:`Pit set ${'ABCDEFGHIJKL'[i]}${has.length<4?` (${has.join(', ')})`:''}`,laps:0,c:blank(has)}}
   const lefts=[],rights=[];
   for(const[k,s]of Object.entries(B.sets).filter(([,s])=>s.kind!=='shop')){const race=s.kind==='pit'||!quali,air=c=>race?RACE_AIR[c]:B.mock[c];
    const L={};for(const c of['LF','LR'])if(c in s.c){L[c]=newTire('L',rnd(82.9,83.55));lefts.push(L[c])}
@@ -2048,7 +2049,7 @@ const DSTAGE={tires:['Wednesday','Tire and qualifying draw'],p1:['Thursday','Rot
 const DSAY={tires:'Welcome to Pensacola. Draw your tires and your spot in the qualifying line.',p1:'The grounds are open. Three practice rotations today, and everybody is chasing a half second.',p2:'Track’s rubbering in. The big names are showing speed.',p5:'Last rotation of the day. Find something before the lights go out.',shop:'Long night. Go through the car.',p3:'One hour left before it counts. Then it’s the toughest two laps in short track racing.',tech:'Friday night under the lights. One warm-up, two timed laps. Top 30 are in.',shop2:'The board is set.',p4:'Final practice, 45 minutes. This is the last time to tune for 300 laps.',lcq:'40 laps to make the Derby. Everyone else goes home.',pre:'The grandstands are full. This is the one everybody wants.',race:'300 laps for the Tom Dawson Trophy.',done:''};
 const derby=()=>!!S?.derby;
 const stageInfo=st=>derby()?DSTAGE[st]:is500()?D5STAGE[st]:STAGE[st];
-const sessLen=()=>is500()?3000:isCup()||derby()&&stage()==='p4'?2700:SESSION;
+const sessLen=()=>S?.mp?S.mp.mins*60:is500()?3000:isCup()||derby()&&stage()==='p4'?2700:SESSION;
 // called while a new weekend is being made: a big entry list and a draw
 // usually 40 to 65 cars. Now and then far more show up
 function drawEntries(){const r=Math.random(),[lo,hi]=r<.001?[91,MAX_ENTRIES]:r<.011?[66,90]:[MIN_ENTRIES,65];return lo+(Math.random()*(hi-lo+1)|0)}
@@ -2061,6 +2062,7 @@ const myHeat=()=>heatOf(board().findIndex(c=>c.n==='me')+1);
 const lcqCars=h=>board().map((c,i)=>({n:c.n,pos:i+1})).slice(LOCK).filter(c=>!heats()||heatOf(c.pos)===h);
 const simHeat=h=>lcqCars(h).map((c,i)=>({n:c.n,k:i+Math.random()*7})).sort((a,b)=>a.k-b.k).slice(0,xfer()).map(c=>c.n);
 function setupDerby(){
+ if(S.mp)return;
  if(S.event!=='Snowball Derby'||S.type==='practice')return;
  const entries=drawEntries();
  [S.day,S.dayOff]=Math.random()<.5?DAYS[2]:DAYS[1];
@@ -3237,7 +3239,7 @@ const BOOK_KEY='rw_notebook',BOOK_MAX=200;
 let NB=null;
 const book=()=>{if(NB)return NB;try{const b=JSON.parse(localStorage.getItem(BOOK_KEY));if(b?.entries)NB=b}catch(e){}return NB??={entries:[],def:{}}};
 const saveBook=()=>{try{localStorage.setItem(BOOK_KEY,JSON.stringify(book()))}catch(e){}};
-const BMODE={career:'Career',weekend:'Race weekend',race:'Quick race',qual:'Qualifying day',practice:'Open practice'};
+const BMODE={career:'Career',weekend:'Race weekend',race:'Quick race',qual:'Qualifying day',practice:'Open practice',mp:'Multiplayer'};
 const BSESS={p:'Practice',q:'Qualifying',r:'Race'};
 const BSLOT={q:'Qualifying default',r:'Race default',cj:'Crown jewel default'};
 const jewelTrack=t=>EVENTS.some(e=>e.big&&e.track===t);
@@ -3437,7 +3439,7 @@ setInterval(()=>{const el=document.getElementById('raceSetup');if(!el||!S||stage
 // Under green the whole field is one continuous simulation: three lanes, and the draft decides who moves.
 // Positions are feet along the race; the game's running times are written back from them each lap
 const PK={SAVE:.35,DRAW:27,HOLD:12,CAR:18,MPH:5280/3600,V0:186};PK.V=PK.V0*PK.MPH;
-const packRace=()=>isCup()&&cupStyle(S.track)==='draft'&&!!S.race;
+const packRace=()=>!S?.mp&&isCup()&&cupStyle(S.track)==='draft'&&!!S.race;
 const myWant=()=>S.lane&&S.lane!=='auto'?{low:0,mid:1,high:2}[S.lane]:null;
 function packNew(c,s,lane){return{c,me:!!c.me,s,y:lane,lane,tq:PK.V0,v:PK.V,skill:(Math.random()-.5)*.8,mo:0,aggr:Math.random(),think:Math.random()*.5,cool:1+Math.random()*2,gt:0,g:12}}
 function packBuild(rc){
@@ -3476,12 +3478,12 @@ function packStep(P,dt){
   return s+surge[L]};
  for(const c of cars){c.cool-=dt;c.think-=dt;c.mo+=(-c.mo*.25+(Math.random()-.5)*3)*dt;
   if(c.think>0)continue;c.think=.25+Math.random()*.25;
-  const want=c.me&&myWant()!=null?Math.min(myWant(),top):null;
+  const want=c.c.want_!=null?Math.min(c.c.want_,top):c.me&&myWant()!=null?Math.min(myWant(),top):null;
   // the third lane has closed up: tuck back in
   if(c.lane>top){if(clearIn(c,top)){c.lane=top;c.cool=1.5}continue}
   if(want!=null){if(c.lane!==want){const L=c.lane+Math.sign(want-c.lane);if(clearIn(c,L)){c.lane=L;c.cool=1}}continue}
   if(c.cool>0)continue;
-  const hung=!c.a_||c.ga>60,cur=score(c,c.lane);let best=c.lane,bs=cur+(hung?.5:2.4-c.aggr*1.2)+(c.me&&want!=null?0:2.6*sv);
+  const hung=!c.a_||c.ga>60,cur=score(c,c.lane);let best=c.lane,bs=cur+(hung?.5:2.4-c.aggr*1.2)+(want!=null?0:2.6*sv);
   for(const L of[c.lane-1,c.lane+1]){if(L<0||L>top||!clearIn(c,L))continue;const s=score(c,L)+(Math.random()-.5)*1.6;if(s>bs){bs=s;best=L}}
   // second in a line takes his shot at the car in front of him
   if(best===c.lane&&c.a_&&c.ga<45&&c.a_.nAhead===0&&Math.random()<(.05+c.aggr*.1)*(1-.95*sv)){const L=[c.lane-1,c.lane+1].find(L=>L>=0&&L<=top&&clearIn(c,L));if(L!==undefined)best=L}
@@ -3861,10 +3863,10 @@ function greenStops(rc){
 // ---------- shared state ----------
 let S=null,cur={series:'late'},tick=0;
 const KEY='rw_weekend';
-const save=()=>{syncPrep();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const load=()=>{try{const s=JSON.parse(localStorage.getItem(KEY));return s&&s.ver===1?upgrade(s):null}catch(e){return null}};
+const save=()=>{syncPrep();try{localStorage.setItem(window.MPKEY||KEY,JSON.stringify(S))}catch(e){}};
+const load=()=>{try{const s=JSON.parse(localStorage.getItem(window.MPKEY||KEY));return s&&s.ver===1?upgrade(s):null}catch(e){return null}};
 const upgrade=s=>{s.race?.order?.forEach(c=>c.jugs??={5:c.cans?.[5]===0?0:5,10:c.cans?.[10]===0?0:10});if(s.race?.pit)s.race.pit.cans={};const fill=v=>v&&C.forEach(c=>v['rubber.'+c]??=0);[s.sheet,s.car,...s.runs.flatMap(r=>[r.sheet,r.v])].forEach(fill);s.num??='1';s.fans??='both';s.len??='full';s.event??=(EVENTS.find(e=>e.track===s.track&&!e.big)||EVENTS.find(e=>e.track===s.track)||{}).id;s.startPos??=8;s.water??=COLD;s.waterAt??=s.left;s.day??='Hot';s.dayOff??=0;[s.sheet,s.car,...s.runs.flatMap(r=>[r.sheet,r.v])].forEach(v=>v&&(v.tape??=TAPE0,v['pack.LF']??=0,v['pack.RF']??=0));s.cooledWork??=[];s.race??=null;s.swing??={t:1,r:.5};s.terr??=null;s.alloc??=null;s.sched??={};return s};
-const forget=()=>{try{localStorage.removeItem(KEY)}catch(e){}};
+const forget=()=>{try{localStorage.removeItem(window.MPKEY||KEY)}catch(e){}};
 const rnd=(a,b)=>a+Math.random()*(b-a), pickOne=a=>a[Math.random()*a.length|0];
 const gauss=()=>(Math.random()+Math.random()+Math.random()-1.5)/1.5;
 const mphOf=x=>x*.681818;
@@ -4591,6 +4593,13 @@ init();
 #mpFlag.over{height:150px;box-sizing:border-box;border:3px solid #111;background:conic-gradient(#111 25%,#fff 0 50%,#111 0 75%,#fff 0) 0 0/48px 48px;animation:mpwave 1.1s ease-in-out infinite alternate}
 @keyframes mpwave{from{transform:skewY(-2deg)}to{transform:skewY(2deg)}}
 @media (prefers-reduced-motion:reduce){#mpFlag.over{animation:none}}
+#mpCpu div{display:flex;flex-wrap:wrap;gap:6px}#mpCpu span{background:var(--in);border-radius:6px;padding:4px 8px;font:italic 900 15px 'Roboto Condensed','Arial Narrow',sans-serif}
+#mpSize{flex:1;text-align:center;font:italic 900 24px 'Roboto Condensed','Arial Narrow',sans-serif}
+#mpTimes{list-style:none;margin:0;padding:0}#mpTimes li{display:flex;gap:10px;padding:6px 8px;border-bottom:1px solid var(--line)}#mpTimes li.me{border-left:5px solid var(--acc)}
+#mpTimes b{min-width:40px}#mpTimes span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mpTimes i.bad{color:var(--tight)}
+#mpStageBox{display:grid;gap:8px}#mpEnds{display:grid;gap:8px}#mpEnds input{text-align:center}
+#mpStageBox[hidden]{display:none}
+#mpSetN{flex:1;text-align:center}
 </style>
 <script>
 // ===== Multiplayer: the lobby. Only in the copy of the game that lives on its own site =====
@@ -4608,15 +4617,28 @@ const CONFIG={
 const late=[['Five Flags',100,300],['Nashville Fairgrounds',100,300],['Winchester',100,400],['New Smyrna',200,200],['Newport',200,200],['Hickory',250,250],['Tri-County',250,250],['Colorado National',200,200],['Owosso',200,200],['Berlin',200,200],['Slinger',200,200],['Las Vegas Bullring',200,200],['Dominion',100,200],['Toledo',100,200],['Madison',100,200],['Cordele',100,300],['Montgomery',100,200],['Mobile',100,300]];
 const ng=[['Daytona',200,200],['Atlanta',260,260],['Circuit of the Americas',95,95],['Phoenix',312,312],['Las Vegas',267,267],['Darlington',293,367],['Bristol',500,500],['Martinsville',400,400],['Talladega',188,188],['Texas',267,267],['Kansas',267,267],['Dover',400,400],['Charlotte',400,400],['Nashville Superspeedway',300,300],['Pocono',160,160],['Michigan',200,200],['Chicagoland',267,267],['Iowa',350,350],['Sonoma',110,110],['Indianapolis',160,160],['San Diego Street Course',75,75],['Gateway',240,240],['Richmond',400,400],['Watkins Glen',100,100],['New Hampshire',301,301],['Homestead',267,267]];
 const SERIES={late:{n:'Late Model',tracks:late},ng:{n:'Next Gen',tracks:ng}};
-const DEFAULTS={series:'late',track:'Five Flags',practices:1,quali:true,laps:100,p0:45,p1:45,p2:45};
+const DEFAULTS={series:'late',track:'Five Flags',practices:1,quali:true,laps:100,p0:45,p1:45,p2:45,stages:false,parts:3,sets:null,crown:false};
+const FIELD={late:{usual:24,most:36},ng:{usual:40,most:40}}; // cars on the track when computer cars fill it
 const LENGTHS=[30,35,40,45,50,55,60],LONG=120; // minutes; two hours only when there's one practice
 const span=m=>m===LONG?'2 hours':m===60?'1 hour':m+' min';
 // what the host picked, made safe to show: anything odd falls back to the default
 const weekend=m=>{const series=SERIES[m.series]?m.series:'late',t=SERIES[series].tracks.find(x=>x[0]===m.track)||SERIES[series].tracks[0];
  const practices=[0,1,2,3].includes(m.practices)?m.practices:1;
  const mins=[0,1,2].map(i=>{const v=m['p'+i];return LENGTHS.includes(v)?v:v===LONG?(practices===1?LONG:60):45});
- return{series,track:t[0],usual:t[1],cap:t[2],practices,mins,quali:m.quali!==false,laps:Math.min(t[2],Math.max(10,Math.round(+m.laps)||t[1]))}};
+ const f=FIELD[series],size=Math.min(f.most,Math.max(2,Math.round(+m.size)||f.usual));
+ const laps=Math.min(t[2],Math.max(10,Math.round(+m.laps)||t[1]));
+ // stages: `ends` is the lap each stage but the last one ends on; unset or odd values split the race evenly
+ const most=Math.max(2,Math.min(5,Math.floor(laps/5))),parts=Math.min(most,[2,3,4,5].includes(m.parts)?m.parts:3),gap=Math.min(5,Math.floor(laps/parts)),ends=[];
+ if(m.stages===true)for(let i=1;i<parts;i++){const want=Math.round(+m['e'+i])||Math.round(laps*i/parts);ends.push(Math.min(laps-gap*(parts-i),Math.max((ends[i-2]||0)+gap,want)))}
+ const big=series==='late'?EVENTS.find(e=>!e.cup&&e.big&&e.track===t[0]):null,crown=!!big&&m.crown===true;
+ const picked=Number.isInteger(m.sets)?Math.min(MOSTSETS[series],Math.max(1,m.sets)):null,tires=picked?picked*4:ruleTires(series,t[0],laps,crown);
+ return{big,crown,picked,tires,series,track:t[0],usual:t[1],cap:t[2],practices,mins,cpu:m.cpu===true,size,most:f.most,quali:m.quali!==false,laps,stages:m.stages===true,parts,mostParts:most,ends}};
+const raceText=w=>'Race · '+w.laps+' laps · '+setText(w.tires)+(w.ends.length?' · stages end lap'+(w.ends.length>1?'s ':' ')+w.ends.join(', '):'');
+const EVEN={e1:null,e2:null,e3:null,e4:null};
 const sessions=w=>[...Array.from({length:w.practices},(_,i)=>({n:w.practices>1?'Practice '+(i+1):'Practice',min:w.mins[i]})),...(w.quali?[{n:'Qualifying'}]:[]),{n:'Race'}];
+// numbers for the computer cars: everyone works out the same list, skipping the ones drivers hold
+const computers=(w,players)=>{const taken=new Set(players.map(p=>String(+p.num))),out=[];if(!w.cpu)return out;
+ for(let i=0;out.length<w.size-players.length&&i<99;i++){const n=String((i*37+10)%99+1);if(!taken.has(n))out.push(n)}return out};
 const el=(tag,a={},...kids)=>{const e=document.createElement(tag);for(const[k,v]of Object.entries(a))k in e?e[k]=v:e.setAttribute(k,v);e.append(...kids);return e};
 const store=(k,v)=>{try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}};
 const invited=(new URLSearchParams(location.search).get('room')||'').toUpperCase().replace(/[^A-Z]/g,'').slice(0,4);
@@ -4639,8 +4661,10 @@ root.innerHTML=`<div class="phero"><button id="mpBack" type="button">◀ Menu</b
 </div>
 <div id="mpRoom" hidden>
  <section class="card mpcode"><small>Room code</small><b id="mpShow"></b><button id="mpShare" type="button">Send invite</button></section>
+ <div id="mpGrid" hidden><b id="mpFlag"></b><p id="mpNote"></p><button id="mpGarage" type="button" class="mpgo">Go to your garage</button><button id="mpNext" type="button" class="mpgo" hidden></button><button id="mpAgain" type="button" class="mpgo" hidden>Back to the lobby</button></div>
+ <section class="card" id="mpQbox" hidden><h2 class="race">Qualifying</h2><ol id="mpTimes"></ol></section>
  <section class="card"><h2 class="race">Your car number</h2><form id="mpNumForm" class="mprow"><input id="mpNum" inputmode="numeric" maxlength="3" aria-label="Car number"><button class="mpgo">Take it</button></form></section>
- <section class="card"><h2 class="race">Drivers <span id="mpCount"></span></h2><ul id="mpWho"></ul></section>
+ <section class="card"><h2 class="race">Drivers <span id="mpCount"></span></h2><ul id="mpWho"></ul><div id="mpCpu"></div></section>
  <section class="card"><h2 class="race">Race weekend</h2><p id="mpWho_sets" class="mut"></p>
   <div id="mpSet">
    <label>Series</label><div id="mpSeries" class="mprow mpopts"></div>
@@ -4650,10 +4674,15 @@ root.innerHTML=`<div class="phero"><button id="mpBack" type="button">◀ Menu</b
    <label>Qualifying</label><div id="mpQual" class="mprow mpopts"></div>
    <label>Race laps</label><div class="mprow"><button type="button" id="mpLess" class="mpstep">−10</button><input id="mpLaps" inputmode="numeric" maxlength="3" aria-label="Race laps"><button type="button" id="mpMore" class="mpstep">+10</button></div>
    <small id="mpCap" class="mut"></small>
+   <div id="mpCrownBox"><label id="mpCrownName">Crown jewel rules</label><div class="mprow" id="mpCrown"></div><small class="mut">Changes are allowed between qualifying and the race, with no impound.</small></div>
+   <label>Race tire sets</label><div class="mprow"><button type="button" id="mpSetLess" class="mpstep" aria-label="One less tire set">−</button><b id="mpSetN"></b><button type="button" id="mpSetMore" class="mpstep" aria-label="One more tire set">+</button><button type="button" id="mpSetRule" class="mpstep">By the rules</button></div><small id="mpSetNote" class="mut"></small>
+   <label>Race stages</label><div id="mpStages" class="mprow mpopts"></div>
+   <div id="mpStageBox" hidden><label>How many stages</label><div id="mpParts" class="mprow mpopts"></div><div id="mpEnds"></div></div>
+   <label>Computer cars</label><div id="mpBots" class="mprow mpopts"></div>
+   <div id="mpField"><label>Cars in the field</label><div class="mprow"><button type="button" id="mpFewer" class="mpstep">−1</button><b id="mpSize"></b><button type="button" id="mpBigger" class="mpstep">+1</button></div></div>
   </div>
   <ol id="mpPlan"></ol>
  </section>
- <div id="mpGrid" hidden><b id="mpFlag"></b><p id="mpNote"></p><button id="mpNext" type="button" class="mpgo" hidden></button><button id="mpAgain" type="button" class="mpgo" hidden>Back to the lobby</button></div>
  <button id="mpReady" type="button" class="mpgo">Ready</button>
  <button id="mpStart" type="button" class="mpgo" hidden>Start the weekend</button>
 </div>`;
@@ -4672,10 +4701,10 @@ function connect(){return loading??=(async()=>{const V='https://www.gstatic.com/
 // ----- the room I'm in -----
 let R_=null; // {code,key,name,num,ready,joined,players,meta,off:[]}
 const path=(p='')=>'rooms/'+R_.code+(p?'/'+p:'');
-const me_=()=>({uid:fb.uid,name:R_.name,num:R_.num,ready:R_.ready,at:R_.joined??fb.D.serverTimestamp()});
+const me_=()=>({uid:fb.uid,name:R_.name,num:R_.num,ready:R_.ready,at:R_.joined??fb.D.serverTimestamp(),...(R_.q?{q:R_.q}:{}),...(R_.stall?{stall:R_.stall,sw:R_.meta.weekend}:{})});
 const list=()=>Object.entries(R_?.players||{}).map(([key,p])=>({key,...p})).sort((a,b)=>a.at-b.at||(a.key<b.key?-1:1));
 const hosting=()=>list()[0]?.key===R_.key; // whoever has been here longest runs the room
-const save=()=>fb.D.set(fb.at(path('players/'+R_.key)),me_());
+const pushMe=()=>fb.D.set(fb.at(path('players/'+R_.key)),me_());
 async function claim(n){const{D}=fb,mine=R_.key,ref=fb.at(path('numbers/n'+n));
  const r=await D.runTransaction(ref,h=>h===null||h===mine?mine:undefined,{applyLocally:false});
  if(!r.committed)return false;
@@ -4687,19 +4716,19 @@ async function anyNumber(){const want=R_.num??String(opt.num||1);if(await claim(
 async function enter(code){const{D}=fb;
  R_={code,key:D.push(fb.at('rooms/'+code+'/players')).key,name:$('mpName').value.trim()||'Driver',num:null,ready:false,joined:null,players:{},meta:{},off:[]};
  const room=R_,mine=fb.at(path('players/'+room.key));store('stt-name',room.name);
- await D.onDisconnect(mine).remove();await anyNumber();await save();
+ await D.onDisconnect(mine).remove();await anyNumber();await pushMe();
  room.off.push(D.onValue(fb.at(path('players')),s=>{room.players=s.val()||{};const p=room.players[room.key];if(p&&typeof p.at==='number')room.joined=p.at;draw_()},fail),
-  D.onValue(fb.at(path('meta')),s=>{const was=room.meta.state,before=room.meta.series&&JSON.stringify(weekend(room.meta));room.meta=s.val()||{};const changed=before&&before!==JSON.stringify(weekend(room.meta))&&!hosting();if(room.ready&&(changed||was==='go'&&room.meta.state==='lobby')){room.ready=false;save().catch(fail);if(changed)say('The host changed the weekend. Tap Ready again.')}draw_()},fail),
+  D.onValue(fb.at(path('meta')),s=>{const was=room.meta.state,before=room.meta.series&&JSON.stringify(weekend(room.meta));room.meta=s.val()||{};const changed=before&&before!==JSON.stringify(weekend(room.meta))&&!hosting();if(room.ready&&(changed||was==='go'&&room.meta.state==='lobby')){room.ready=false;pushMe().catch(fail);if(changed)say('The host changed the weekend. Tap Ready again.')}draw_()},fail),
   // back after a dropped signal: take my seat and my number again
-  D.onValue(fb.at('.info/connected'),async s=>{if(!s.val()||R_!==room||!room.joined)return;try{await D.onDisconnect(mine).remove();await anyNumber();await save()}catch(e){fail(e)}}));
+  D.onValue(fb.at('.info/connected'),async s=>{if(!s.val()||R_!==room||!room.joined)return;try{await D.onDisconnect(mine).remove();await anyNumber();await pushMe()}catch(e){fail(e)}}));
  say('');draw_()}
 async function leave(){const room=R_;if(!room)return;const{D}=fb,last=list().length<2;
- room.off.forEach(f=>f());R_=null;draw_();
+ room.off.forEach(f=>f());R_=null;draw_();try{localStorage.removeItem('rw_mp')}catch(e){}
  try{const mine=fb.at('rooms/'+room.code+'/players/'+room.key),num=room.num!==null&&fb.at('rooms/'+room.code+'/numbers/n'+room.num);
   await D.onDisconnect(mine).cancel();if(num)await D.onDisconnect(num).cancel();
   if(last)await D.remove(fb.at('rooms/'+room.code));else{await D.remove(mine);if(num)await D.remove(num)}}catch(e){fail(e)}}
-let busy=false;
-const run=async(what,job)=>{if(busy)return;busy=true;say(what);try{await job()}catch(e){fail(e)}busy=false};
+let waiting=false;
+const run=async(what,job)=>{if(waiting)return;waiting=true;say(what);try{await job()}catch(e){fail(e)}waiting=false};
 $('mpMake').onclick=()=>run('Setting up your race…',async()=>{await connect();const{D}=fb;
  for(let k=0;k<20;k++){const code=[0,1,2,3].map(()=>LETTERS[Math.random()*LETTERS.length|0]).join('');
   if((await D.get(fb.at('rooms/'+code+'/players'))).exists())continue;
@@ -4715,21 +4744,462 @@ $('mpCodeForm').onsubmit=e=>{e.preventDefault();const code=$('mpCode').value.tri
 $('mpNumForm').onsubmit=e=>{e.preventDefault();const n=$('mpNum').value.trim();
  if(!/^\d{1,3}$/.test(n)){say('Car numbers are up to three digits.',true);return}
  if(!R_||n===R_.num)return;
- run('',async()=>{if(await claim(n)){await save();say('You’re car #'+n+'.')}else{say('#'+n+' is taken. You’re still #'+R_.num+'.',true);$('mpNum').value=R_.num}})};
-$('mpReady').onclick=()=>{if(!R_)return;R_.ready=!R_.ready;say('');save().catch(fail);draw_()};
+ run('',async()=>{if(await claim(n)){await pushMe();say('You’re car #'+n+'.')}else{say('#'+n+' is taken. You’re still #'+R_.num+'.',true);$('mpNum').value=R_.num}})};
+$('mpReady').onclick=()=>{if(!R_)return;R_.ready=!R_.ready;say('');pushMe().catch(fail);draw_()};
 const change=patch=>fb.D.update(fb.at(path('meta')),patch).catch(fail);
-$('mpStart').onclick=()=>{if(R_&&hosting()&&list().every(p=>p.ready))change({state:'go',step:0,startAt:fb.D.serverTimestamp()})};
+$('mpStart').onclick=()=>{if(R_&&hosting()&&list().every(p=>p.ready)){fb.D.set(fb.at(path('race')),null);fb.D.set(fb.at(path('drive')),null);change({state:'go',step:0,weekend:Date.now(),cpuq:null,startAt:fb.D.serverTimestamp()})}};
 $('mpNext').onclick=()=>change({step:(R_.meta.step||0)+1,startAt:fb.D.serverTimestamp()});
-$('mpTrack').onchange=()=>{const t=SERIES[weekend(R_.meta).series].tracks.find(x=>x[0]===$('mpTrack').value);change({track:t[0],laps:t[1]})};
-const setLaps=n=>change({laps:Math.min(weekend(R_.meta).cap,Math.max(10,n))});
+$('mpTrack').onchange=()=>{const t=SERIES[weekend(R_.meta).series].tracks.find(x=>x[0]===$('mpTrack').value);change({track:t[0],laps:t[1],sets:null,crown:false,...EVEN})};
+const setSets=d=>{const w=weekend(R_.meta);change({sets:d===0?null:Math.min(MOSTSETS[w.series],Math.max(1,(d<0?Math.ceil:Math.floor)(w.tires/4)+d))})};
+$('mpSetLess').onclick=()=>setSets(-1);$('mpSetMore').onclick=()=>setSets(1);$('mpSetRule').onclick=()=>setSets(0);
+const setLaps=n=>change({laps:Math.min(weekend(R_.meta).cap,Math.max(10,n)),...EVEN});
+const setEnd=(i,v)=>{const w=weekend(R_.meta),ends=[...w.ends];ends[i]=Math.round(+v)||null;const next=weekend({...R_.meta,...EVEN,...Object.fromEntries(ends.map((e,k)=>['e'+(k+1),e]))}).ends;
+ $('mpEnds').querySelectorAll('input').forEach((x,k)=>x.value=next[k]);change({...EVEN,...Object.fromEntries(next.map((e,k)=>['e'+(k+1),e]))})};
 $('mpLaps').onchange=()=>{const w=weekend(R_.meta),n=Math.min(w.cap,Math.max(10,Math.round(+$('mpLaps').value)||w.usual));$('mpLaps').value=n;setLaps(n)};
 $('mpLess').onclick=()=>setLaps(weekend(R_.meta).laps-10);$('mpMore').onclick=()=>setLaps(weekend(R_.meta).laps+10);
+const setSize=d=>{const w=weekend(R_.meta);change({size:Math.min(w.most,Math.max(Math.max(2,list().length),w.size+d))})};
+$('mpFewer').onclick=()=>setSize(-1);$('mpBigger').onclick=()=>setSize(1);
 $('mpAgain').onclick=()=>change({state:'lobby',step:0});
+$('mpGarage').onclick=openGarage;
 $('mpShare').onclick=async()=>{const url=location.origin+location.pathname+'?room='+R_.code,text='Join my Short Track Tactics race. Room code '+R_.code;
  try{if(navigator.share)await navigator.share({text,url});else{await navigator.clipboard.writeText(url);say('Invite link copied.')}}catch(e){if(e.name!=='AbortError')say('Send your friends this link: '+url)}};
 
+// ----- your garage: the game's own practice, tech and qualifying screens, on the room's clock -----
+let inGarage=false,wasSeries=null,syncing=false;
+const seeded=text=>{let a=2166136261;for(const c of text)a=Math.imul(a^c.charCodeAt(0),16777619);return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}};
+const stageKey=(w,step)=>{const p=sessions(w)[step];return step<w.practices?'p'+(step+1):p?.n==='Qualifying'?'tech':'pre'};
+const nowStep=w=>Math.min(R_.meta.step||0,sessions(w).length-1);
+// computer cars: the same numbers and the same speed on everybody's phone
+function botCars(w,track){const roll=seeded(R_.code+R_.meta.weekend+'cars');return computers(w,list()).map((n,i)=>({n,o:Math.max(.008,spreadAt(track,i+1.5)*.17+(roll()-.5)*.012)}))}
+function botTimes(){const roll=seeded(R_.code+R_.meta.weekend+'quali');return S.field.map(c=>({n:c.n,t:refTime()+(c.o+(roll()+roll()+roll()-1.5)/1.5*.012)*scaleT()}))}
+function openGarage(){
+ if(!R_||R_.meta.state!=='go')return;
+ const w=weekend(R_.meta),id=R_.meta.weekend,step=nowStep(w);
+ wasSeries??=opt.series;window.MPKEY='rw_mp';stopRun();stopRace();endWatch();R=null;jobView=null;cache.key=null;
+ setSeries(w.series);
+ PLAN.mp=CPLAN.mp=[...['p1','p2','p3'].slice(0,w.practices),...(w.quali?['tech']:[]),'pre','race','done'];CL=null;hostSince=0;
+ const kept=load();
+ if(kept?.mp?.id===id&&kept.mp.room===R_.code)S=kept;
+ else{const ev=w.series==='ng'?seriesEvents().find(e=>e.track===w.track&&e.id!=='c1'):w.crown?w.big:EVENTS.find(e=>e.track===w.track&&!e.big)||EVENTS.find(e=>e.track===w.track);
+  if(!ev){say('Could not find that track.',true);return}
+  // the same day, track and tires for everyone in the room
+  const real=Math.random;Math.random=seeded(R_.code+id+w.track);
+  try{S=null;newWeekend({...opt,series:w.series,event:ev.id,type:'mp',clock:'real',season:false,chassis:null,num:String(R_.num),mp:{room:R_.code,id,laps:w.laps,tires:w.tires,picked:!!w.picked,mins:w.mins[step]||60}})}finally{Math.random=real}
+  S.fault=null;S.field=botCars(w,S.track);S.times={};save()}
+ inGarage=true;S.num=String(R_.num);show_('game');PL.key='';lastOver=false;
+ busy('Building the track…',()=>{ctx();watchRace();sync();draw();scrollTo(0,0)})}
+// move your car along when the room moves on, and start the shared clock
+function sync(){
+ if(!inGarage||!S?.mp||!R_||R_.meta.state!=='go'||S.mp.id!==R_.meta.weekend||syncing)return;
+ syncing=true;
+ try{const w=weekend(R_.meta),step=nowStep(w),to=planOf(S).indexOf(stageKey(w,step));
+  if(w.mins[step]&&step<w.practices)S.mp.mins=w.mins[step];
+  if(stage()!=='tires'){
+   if(to>S.at){if(isPractice())noteSave('p');S.at=to;stopRun();endWatch();openStage();draw()}
+   if(isPractice()&&S.at===to&&!S.started){S.car={...S.sheet};S.started=true;S.end=(R_.meta.startAt||Date.now())-fb.skew+sessLen()*1000;lastOver=false;save();draw()}}
+ }finally{syncing=false}}
+function leaveGarage(){
+ if(!inGarage)return;inGarage=false;CL=null;save();stopRun();stopRace();endWatch();R=null;S=null;window.MPKEY=null;cache.key=null;
+ if(wasSeries){setSeries(wasSeries);wasSeries=null}$('scrap').hidden=false;view='mp';show_('start');drawStart();scrollTo(0,0);draw_()}
+function report(){
+ if(!R_||!S?.mp||!S.qual||S.mp.sent===R_.key)return;S.mp.sent=R_.key;save();
+ R_.q={w:S.mp.id,t:S.qual.t,ok:!!(S.qual.legal&&!S.qual.late),fails:S.techFails||0};pushMe();
+ if(S.field.length)change({cpuq:{w:S.mp.id,list:botTimes().map(c=>[c.n,Math.round(c.t*1000)/1000])}})}
+const draw0=draw;
+draw=function(){draw0();if(!inGarage||!S?.mp||!R_)return;
+ if(isCup()&&S.stall&&stage()==='pre'&&(R_.stall!==S.stall)){R_.stall=S.stall;pushMe()}
+ const w=weekend(R_.meta),st=stage(),name=st==='tires'?'Tire prep':st==='tech'?'Tech and qualifying':st==='pre'?(S.qual?'Qualified':'Before the race'):st==='race'?'Race':st==='done'?'Results':'Practice'+(w.practices>1?' '+st.slice(1):'');
+ $('hTitle').textContent=name;$('hSub').textContent='Car #'+S.num+' · '+w.track+' · Room '+R_.code;$('scrap').hidden=true;
+ if(st==='pre'){const c=$('stageCard'),bad=(S.tech||[]).filter(x=>!x[1]),racing=raceOn();c.hidden=false;c.innerHTML=(S.qual?'<h2>Your lap: '+S.qual.t.toFixed(3)+'</h2><p>'+(S.qual.legal&&!S.qual.late?'The car cleared tech. The room has your time.':'Your time was thrown out in tech.')+'</p>':'<h2>Before the race</h2>')+(racing&&bad.length?'<p class="fail">Tech won’t pass the car: '+bad.map(x=>esc(x[0]+' '+x[2])).join('; ')+'. Fix it in the setup sheet to take the grid.</p>':racing?'<p>Rolling out to the grid…</p>':'<p>Waiting on your host to call the race.</p>')+(isCup()?(racing&&!stallBoard().mine?'<p><b>Pick a stall now.</b> The grid waits about 30 seconds.</p>':'')+stallHtml():'')+'<button class="pri" data-go="next">Back to the room</button>'}
+ report();sync()};
+setInterval(()=>{if(inGarage&&S?.mp&&stage()==='pre'&&raceOn()){const k=JSON.stringify(S.sheet)+(isCup()?list().map(p=>p.stall||'').join():'');if(k!==R_.preKey){R_.preKey=k;S.tech=techList(actual(S.sheet));draw()}}},700);
+// in a room, only the host moves the weekend on
+$('stageCard').addEventListener('click',e=>{const b=e.target.closest('button[data-go]');if(!b||b.disabled||!inGarage)return;const g=b.dataset.go;
+ if(g==='next'||g==='end'||g==='new'){e.stopImmediatePropagation();leaveGarage()}
+ else if((g==='qs'||g==='qo')&&R_){const others=list().filter(p=>p.key!==R_.key&&p.q?.w===S.mp.id&&p.q.ok).map(p=>({n:String(p.num),t:p.q.t}));S.times={...S.times,q:[...botTimes(),...others]}}},true);
+const quit0=$('quit').onclick;$('quit').onclick=e=>inGarage?leaveGarage():quit0.call($('quit'),e);
+function times(w){
+ const rows=list().filter(p=>p.q&&p.q.w===R_.meta.weekend).map(p=>({n:p.num,who:p.name,t:p.q.t,ok:p.q.ok,me:p.key===R_.key}));
+ if(R_.meta.cpuq&&R_.meta.cpuq.w===R_.meta.weekend&&w.cpu)for(const c of Object.values(R_.meta.cpuq.list||{}))rows.push({n:c[0],who:'Computer',t:c[1],ok:true});
+ rows.sort((a,b)=>b.ok-a.ok||a.t-b.t);
+ $('mpQbox').hidden=!(R_.meta.state==='go'&&rows.length);
+ $('mpTimes').replaceChildren(...rows.map((r,i)=>el('li',{className:r.me?'me':''},el('b',{},'P'+(i+1)),el('span',{},'#'+String(r.n).slice(0,3)+' '+String(r.who||'Driver').slice(0,16)+(r.me?' (you)':'')),el('i',{className:r.ok?'':'bad'},r.ok?(+r.t).toFixed(3):'Failed tech'))))}
+
+// ----- tire sets for the race -----
+// Next Gen: sets for the race as handed out in 2026 (the new sets plus the one that carries over from qualifying).
+// Circuit of the Americas, Dover, Michigan and Kansas are estimates from similar tracks
+const NGSETS={'Daytona':7,'Atlanta':9,'Circuit of the Americas':6,'Phoenix':9,'Las Vegas':9,'Darlington':11,'Bristol':11,'Martinsville':10,'Talladega':7,'Texas':9,'Kansas':9,'Dover':11,'Charlotte':13,'Nashville Superspeedway':10,'Pocono':7,'Michigan':9,'Chicagoland':9,'Iowa':10,'Sonoma':6,'Indianapolis':11,'San Diego Street Course':6,'Gateway':10,'Richmond':10,'Watkins Glen':6,'New Hampshire':8,'Homestead':9};
+const MOSTSETS={late:6,ng:16};
+// Late model: the laps rule, with the bigger allotment for a crown jewel run at its full distance
+const ruleTires=(series,track,laps,crown)=>{if(series==='ng')return(NGSETS[track]||9)*4;const big=EVENTS.find(e=>!e.cup&&e.big&&e.track===track);return big&&crown?big.tires:lapTires(laps)};
+const setText=t=>t%4?t+' tires':(t/4)+' tire set'+(t>4?'s':'')+' ('+t+' tires)';
+
+// ----- the drafting pack: the running order, drawn two wide and nose to tail -----
+const hashOf=t=>{let a=7;for(const c of t)a=Math.imul(a^c.charCodeAt(0),2654435761)>>>0;return a>>>16};
+window.mpPack=(pk,u,step,dt)=>{
+ if(!isCup()||cupStyle(S.track)!=='draft')return;
+ const rc=S.race,live=rc.order.filter(c=>!c.out);if(!live.length)return;
+ const M=R.mpd?.rc===rc?R.mpd:(R.mpd={rc,cars:new Map()}),end=[-27,-27,-27],T=laptime();let prev=0,pt=live[0].t;
+ live.forEach((c,i)=>{const gap=Math.max(0,c.t-pt);pt=c.t;
+  // a car keeps to his line, and now and then steps out to look for a run
+  const h=hashOf(c.n+'|'+Math.floor((now_()/1000+hashOf(c.n)%11)/11)),lane=h%100<8?2:h%100<30?1-(i&1):i&1;
+  let d=Math.max(end[lane]+27,i?prev+9:0);if(gap>.7)d=Math.max(d,prev+gap*PK.V*.6);
+  end[lane]=d;prev=d;if(gap>.7)end.fill(d-18);
+  let x=M.cars.get(c.n);const y=lane===2?1.5:lane;if(!x){x={d,y};M.cars.set(c.n,x)}
+  x.d+=(d-x.d)*Math.min(1,dt*1.5);x.y+=(y-x.y)*Math.min(1,dt*1.8);
+  pk.set(c.n,{f:u-x.d/27*step,y:x.y-.5})})};
+
+// ----- Next Gen caution: single file behind the pace car, then down pit road -----
+const PIT_MS=90000,PIT_FAST=4,CONE_MS=200000;
+// after the calls (and pit road) the field rolls past the choose cone and doubles up, then the green
+function hostCone(H){H.flag='cone';if(R)R.coneDone=null;H.show=[];H.coneAt=now_()}
+function mpYellow(rc,H,dt){
+ const svg=$('raceSvg'),m=meModel(),unit=+svg.dataset.unit;if(!m||!unit)return;
+ const L=unit*6,road=cache.sp.measured?55:roadW(unit),lane=pitStalls(pitLane(m.a,L,road),L),gapF=2.35*L/geoLen(),v=paceMph()/3600/CT[S.track].mi,mult=H.flag==='pits'?PIT_FAST:1;
+ let Y=R.mpy;if(!Y||Y.rc!==rc||Y.c!==H.cautions){Y=R.mpy={rc,c:H.cautions,f:new Map(),pits:new Map(),done:new Set(),to:new Map(),head:null};for(const c of H.order){const w=R.at?.get(c.n);if(w)Y.f.set(c.n,w.f)}}
+ const line=H.order.filter(c=>!c.out),lead=line[0];if(!lead)return;
+ Y.head??=Y.f.get(lead.n)??0;Y.head=wrap1(Y.head+dt*v*mult);
+ const[inAt,outAt]=pitEnds(lane),show=new Set(H.flag==='pits'?H.show:[]);
+ let slot=0;const want=new Map();
+ for(const c of line)if(!Y.done.has(c.n)&&!Y.pits.has(c.n))want.set(c.n,slot++);
+ for(const c of line)if(Y.done.has(c.n))want.set(c.n,slot++);
+ for(const[n,i]of want){const to=wrap1(Y.head-i*gapF);let f=Y.f.get(n)??to;const e=to-f-Math.round(to-f);f=wrap1(f+dt*v*mult*clamp(1+e/(gapF*3),.3,3));Y.f.set(n,f)}
+ if(H.flag==='pits'){
+  // each car peels off as he gets to the mouth of pit road; the lane keeps them spaced from there
+  for(const c of line){const n=c.n;if(!show.has(n)||Y.done.has(n)||Y.pits.has(n))continue;const to=wrap1(inAt-Y.f.get(n)),was=Y.to.get(n);Y.to.set(n,to);
+   if(was!==undefined&&was<.25&&to>.75)Y.pits.set(n,{d:-pitPads(lane,L)[0],lat:0,phase:'in',stall:stallFor(n,lane,Y.pits),hold:6})}
+  for(const n of pitMove(Y.pits,lane,dt*PIT_FAST)){Y.pits.delete(n);Y.done.add(n);Y.f.set(n,outAt)}}
+ let dots='';const me=String(S.num),el=svg.querySelector('.me');
+ for(const c of line){const pit=Y.pits.get(c.n);let x,y,turn,rad=L;const f=Y.f.get(c.n)??0;
+  if(pit){const q=pitDot(m.a,lane,pit,L);x=q.x;y=q.y;turn=q.turn;rad=q.r}else{[x,y]=where(m.a,f).p;const a=[x,y],b=where(m.a,f+.004).p;turn=Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI;seenAt(c.n,f,x,y)}
+  if(c.n===me){if(el){el.style.display='';el.setAttribute('transform',`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${turn.toFixed(1)}) scale(${Math.min(1,rad/L).toFixed(2)})`)}}
+  else dots+=carDot(c.n,x,y,rad,pit?'inPit':'')}
+ const[px,py]=where(m.a,wrap1(Y.head+gapF*2)).p;
+ svg.querySelector('.others').innerHTML=pitArt(m.a,L,road,unit,svg)+dots+paceDot(px,py,L)}
+
+// ----- pit stalls: players pick their own, first come first served; computer cars draw from what is left -----
+const stallBoard0=stallBoard;
+stallBoard=function(){
+ if(!S?.mp||!R_)return stallBoard0();
+ const roll=seeded(R_.code+R_.meta.weekend+'stalls'),all={},taken={},w=R_.meta.weekend,cpu=S.field.map(c=>c.n),times=new Map(Object.values(R_.meta.cpuq?.w===w?R_.meta.cpuq.list||{}:{}).map(c=>[String(c[0]),c[1]]));
+ const humans=list(),mineT=S.qual?.legal&&!S.qual.late?S.qual.t:1e9;
+ // the pole winner takes stall 1
+ const best_=Math.min(mineT,...humans.filter(p=>p.key!==R_.key&&p.q?.w===w&&p.q.ok).map(p=>p.q.t),...times.values()),pole=humans.find(p=>p.q?.w===w&&p.q.ok&&p.q.t===best_),poleCpu=[...times].find(([,t])=>t===best_)?.[0];
+ if(poleCpu&&!pole)taken[1]=poleCpu;else if(pole&&pole.key!==R_.key)taken[1]=String(pole.num);
+ for(const p of humans){if(p.key===R_.key)break;if(p.stall&&p.sw===w&&!taken[p.stall])taken[p.stall]=String(p.num)}
+ for(const p of humans)if(p.key!==R_.key&&p.stall&&p.sw===w&&!taken[p.stall]&&!Object.values(taken).includes(String(p.num)))taken[p.stall]=String(p.num);
+ const onPole=!!pole&&pole.key===R_.key,mine=onPole?1:S.stall&&!taken[S.stall]?S.stall:null,open=Array.from({length:40},(_,i)=>i+1).filter(s=>!taken[s]&&s!==mine);
+ const best=mine??open.shift();Object.assign(all,taken);all[best]=String(S.num);
+ for(let i=open.length-1;i>0;i--){const j=roll()*(i+1)|0;[open[i],open[j]]=[open[j],open[i]]}
+ // the rest of the field, then players who have not picked yet
+ const rest=[...cpu.filter(n=>!Object.values(all).includes(n)),...humans.filter(p=>p.key!==R_.key).map(p=>String(p.num)).filter(n=>!Object.values(all).includes(n))];
+ rest.forEach((n,i)=>{if(open[i])all[open[i]]=n});
+ return{rank:onPole?1:2,lost:false,total:cpu.length+humans.length,taken,mine,best,all}};
+const stallHtml=()=>stallPicker().replace(/<p class="mut">Teams pick[\s\S]*?<\/p>/,()=>{const b=stallBoard();return`<p class="mut">The pole winner takes stall 1. Players pick the rest, first come first served. ${b.mine?`<b>You have stall ${b.mine}.</b>`:'Tap an open stall. Swipe or scroll to see the rest.'}</p>`});
+// ===== the shared race =====
+// One field for the whole room. The host's phone runs it and posts it each lap; every phone, the host's too,
+// draws it on the normal race screen and works out its own car: speed, tires, fuel, water and pit calls.
+let RS=null,RSraw=null,DRV={},CL=null,hostTimer=0,hostSince=0;
+const now_=()=>Date.now()+(fb.skew||0);
+const drivePath=()=>path('drive/'+R_.key);
+function watchRace(){
+ const room=R_;if(room.racing)return;room.racing=true;RS=RSraw=CL=null;DRV={};
+ room.off.push(fb.D.onValue(fb.at(path('race')),s=>{if(R_!==room)return;RSraw=s.val();RS=RSraw?JSON.parse(RSraw):null;follow()}));
+ room.off.push(fb.D.onValue(fb.at(path('drive')),s=>{if(R_!==room)return;DRV={};for(const[k,v]of Object.entries(s.val()||{}))DRV[k]=JSON.parse(v)}));
+ if(!hostTimer)hostTimer=setInterval(()=>{try{hostTick();gridTick()}catch(e){console.error(e)}},250)}
+const sendDrive=()=>{if(!CL||!R_)return;fb.D.set(fb.at(drivePath()),JSON.stringify(CL.out)).catch(fail)};
+const raceOn=()=>inGarage&&!!S?.mp&&!!R_&&R_.meta.state==='go'&&sessions(weekend(R_.meta))[nowStep(weekend(R_.meta))].n==='Race';
+const live_=()=>RS&&R_&&RS.id===R_.meta.weekend?RS:null;
+
+// ----- on the grid: build your own car's race, then tell the host you are there -----
+function gridTick(){
+ if(!raceOn())return;watchRace();
+ if(stage()==='pre'){
+  if(isCup()&&!stallBoard().mine){R_.pickBy||=Date.now()+30000;if(Date.now()<R_.pickBy)return}
+  R_.pickBy=0;
+  S.tech=techList(actual(S.sheet));
+  if(!(jewel()&&S.qual)&&!S.tech.every(x=>x[1]))return;
+  startRace();if(!S.race)return;
+  const rc=S.race;rc.breaks=[...weekend(R_.meta).ends];rc.order=[meCar()];rc.mp={lap:0,caution:0,log:0,green:false};rc.log=['You’re on the grid.'];rc.wait=true;save();draw()}
+ if(stage()==='race'&&!CL){CL={out:{}};const rc=S.race;rc.mp??={lap:0,caution:0,log:0,green:false};CL.out={grid:S.mp.id,time:estimate()};sendDrive();follow()}}
+function estimate(){const rc=S.race,me=meCar(),m=meModel(),k=scaleT();return m.a.time+((me.dmg||0)+stagPen(actual(S.sheet),2)+chTime('long'))*k}
+
+// ----- your car, one green lap (the same rules as a single player race) -----
+function myLap(rc){
+ const me=meCar(),T=laptime(),k=scaleT(),m=meModel(),f=(rc.lap-m.at)/10,c=me;
+ const i=rc.order.indexOf(c),draft=i>0&&c.t-rc.order[i-1].t<.5?8:0;if(!isCup())rc.water=(rc.water??170)+(settle(tapeFrac(S.sheet),S.dayOff)+draft+hurtWater()-(rc.water??170))/3.5;
+ rc.bheat=(rc.bheat||0)+(brakeLoad()-(rc.bheat||0))/18;
+ if(rc.bheat>.55&&!rc.fadeTold){rc.fadeTold=1;addLog(`The brakes are fading. ${isCup()?'Have him brake earlier and back up the corner.':'Turn the fans on, or have him back up the corner.'}`)}
+ let lap=m.a.time+(m.b.time-m.a.time)*f+driverSlip(rc,c,m)*k+.22*rc.bheat*k+gauss()*.045*k+(c.dmg+(c.worn||0))*k+(rc.water>250?.1*k:0)+(stagPen(actual(S.sheet),2)+chTime('long')+.12*Object.keys(rc.vib||{}).length)*k,hard=1;
+ if(!isCup()){rc.ag=(rc.ag??baseAgg())+(aggTarget(rc,c,m)-(rc.ag??baseAgg()))/3;rc.rate=aggRate(rc.ag)*condRate(rc.lap/rc.laps,rc.green);c.x=(c.x||0)+rc.rate-1;hard=.85+.3*rc.ag/100;lap-=(rc.ag-50)/50*.04*k}
+ c.w=c.w.map((x,j)=>{const bal=(m.a.ends[0].b[1]+m.a.ends[1].b[1])/2,front=j<2;return x+(chWear()+clamp((front?bal:-bal)*.12,-.2,.35))*hard+(j<2?hurtWear(j):0)});
+ if(isCup())lap+=laneLap(rc,me,T);if(me.fuel<raceGal()*1.3)lap+=T*.04;me.fuel=Math.max(0,me.fuel-raceGal());me.last=lap;
+ if(rc.water>250&&(!rc.hotTold||rc.lap-rc.hotTold>=10)&&(rc.hotTold=rc.lap))addLog(`Water is ${Math.round(rc.water)}°F. ${isCup()?'Clean the grille':'Pull some tape'} at the next stop.`);
+ if(rc.water>260&&rc.lap-rc.hotTold>=5&&Math.random()<.008){me.out=true;me.broke='engine';me.dnf='The engine let go. It overheated.';addLog(me.dnf);return{time:lap,ev:['out','had an engine let go']}}
+ let ev=null;
+ rubCheck(rc,me);
+ // a fender on the tire can cut it (late models), and so can contact damage on a Next Gen car
+ const bent=!isCup()&&(me.hurt||[]).find(h=>Math.random()<hurtAmt(h,'cut')),cut=bent?bent.side:isCup()&&me.dmg>0&&Math.random()<me.dmg*.02?'R':null;
+ if(cut&&rc.lap>2&&rc.laps-rc.lap>2){const i=cut==='R'?1:0;me.w[i]=0;if(me.spare[cut]>0)me.spare[cut]--;addLog(`${bent?'The '+hurtName(bent).toLowerCase()+' cut':'Damage cut'} the ${cut}F tire.`);return{time:lap+18,ev:['caution',`has a cut ${cut}F tire`]}}
+ if(rc.blow&&rc.lap>=rc.blow){rc.blow=null;lap+=18;addLog('You blew a left side tire. The lefts were too low.');ev=['caution','blew a left side tire']}
+ else if(me.fuel<=.05){me.jugs||=newJugs();if(isCup())me.fuel=20;else if(!pour(me,{10:10,5:5})){me.out=true;me.dnf='Out of fuel with both jugs empty.';addLog(me.dnf);return{time:lap,ev:['out','is out of fuel']}}
+  S.sheet.fuel=me.fuel;me.stops++;rc.sput=rc.fuel5=rc.fuel2=0;addLog('You ran out of fuel. They push you to pit road, a lap down.');ev=['stall','ran out of fuel and stopped on the track']}
+ else{fuelCalls(rc,me);
+  const loose=-Math.min(...m.a.ends.flatMap(e=>e.b));
+  if(rc.lap>2&&rc.laps-rc.lap>2&&Math.random()<clamp((loose-1)*.005,0,.02)){const hurt=Math.random()<.25;if(hurt){me.dmg+=.06;hurtChassis(me,.2)}addLog(`You got loose and spun${hurt?', and picked up some damage':''}.`);ev=['spin','spun']}}
+ // damage left alone gets worse, and can end the day. Next Gen: trash on the grille and a dirty windshield
+ if(isCup()){rc.grime=(rc.grime||0)+1;if(!rc.debris&&Math.random()<.004){rc.debris=1;addLog('Something is on the grille. Water is climbing; clean it off at the next stop.')}rc.water=(rc.water??170)+((rc.debris?268:205)-(rc.water??170))/14}
+ else if(!ev){const cau=caution;let why='';caution=w=>{why=w};let gone=false;try{gone=wearOut(rc,me)}finally{caution=cau}if(gone){me.out=true;return{time:lap,ev:['broke',why]}}}
+ if(rc.judge&&rc.lap>=rc.judge.at&&rc.green>=3)judgeChange(rc,me);
+ if(S.selfAdj&&rc.green>=8&&rc.lap-(rc.selfAt||0)>=12){const t=driverAdjust(m.a.ends,rc.bheat||0);if(t){rc.selfAt=rc.lap;rc.radio=t;rc.radioHold=rc.lap+4;addLog(`Driver: “${t}”`);R.m=null;if($('raceDrive').firstChild)drawDriverRace()}}
+ if(rc.lap%5===0&&!(rc.lap<rc.radioHold))rc.radio=says(m.a.ends)+((rc.bheat||0)>.3?' '+say1('pedal',PEDAL):'')+(rc.lap%15===0&&hurtRadio()?' '+hurtRadio():'');
+ return{time:lap,ev}}
+
+// ----- every phone: follow the posted race -----
+function follow(){
+ const H=live_();if(!H||!CL||!S?.race||stage()!=='race')return;
+ setupRace();
+ const rc=S.race,M=rc.mp,me=meCar(),mine=H.order.find(c=>c.n===String(S.num));
+ if(!mine)return;
+ rc.start=H.start.indexOf(String(S.num))+1;
+ R.prev=rc.wait||M.lap===H.lap?null:gapsNow();rc.wait=false;
+ // the field, in the room's order; your own car keeps what only you know
+ rc.order=H.order.map(h=>{if(h===mine){for(const k of['t','down','out','lapT','best','led','dq','outLap','grp','lane'])me[k]=h[k]??(k==='out'?me.out||false:null);me.out=h.out||me.out;me.rl=h.rl;me.row=h.row;return me}return{...h,me:false,w:undefined}});
+ for(const[id,text]of H.log)if(id>M.log){M.log=id;addLog(text)}
+ rc.laps=H.laps;rc.leadTop=H.leadTop;rc.hot=H.hot;const laps=H.lap-M.lap;
+ // a caution
+ if(H.cautions>M.caution){
+  if(rc.pit?.before&&!rc.pit.sent&&!rc.pit.choose)S.sheet={...rc.pit.before};
+  M.caution=H.cautions;rc.cautions=H.cautions;rc.flag='yellow';rc.judge=null;rc.radioHold=0;rc.bheat=(rc.bheat||0)*.4;rc.water=Math.max(Math.min(rc.water??170,175),(rc.water??170)-25);
+  if(!me.out){me.fuel=Math.max(.3,me.fuel-.12);if(!isCup())me.x=Math.max(-(me.w[0]+me.w[1]+me.w[2]+me.w[3])/4,(me.x||0)-COOL_BACK)}
+  const hit=(H.ev?.hit||[]).map(n=>rc.order.find(c=>c.n===n)).filter(Boolean);startCrash(hit);
+  if((H.ev?.dmg||[]).includes(String(S.num))&&!me.out){me.dmg+=.06;hurtChassis(me,.3);if(me.wrecked){me.out=true;CL.out.ev={id:Date.now(),type:'out',text:'is too torn up to go on'}}}
+  R.m=null;const why=H.ev?.why||'Caution.';
+  rc.pit=me.out?null:isCup()?cupPit(why):newPit(why);
+  if(!me.out){rc.radio=says(meModel().a.ends);if(!isCup()&&hurtRadio())rc.radio=hurtRadio()+' '+rc.radio}
+  M.lap=H.lap;M.green=false;rc.lap=H.lap;R.u=0;sendDrive();save();draw();$('pitCard').scrollIntoView({block:'nearest'});return}
+ // the choose cone
+ if(H.flag==='cone'&&rc.coneFor!==H.cautions){
+  if(rc.pit&&!rc.pit.sent&&!rc.pit.choose&&rc.pit.before){S.sheet={...rc.pit.before};addLog('No call in time. You stayed out.')}
+  rc.coneFor=H.cautions;rc.pit=null;rc.form={t:0};rc.flag='yellow';R.cau=null;R.mpy=null;addLog('Through the choose cone.')}
+ // green again
+ if(H.flag==='green'&&(rc.flag!=='green'||!M.green)){
+  if(rc.pit&&!rc.pit.sent&&!rc.pit.choose&&rc.pit.before){S.sheet={...rc.pit.before};if(M.caution)addLog('No call in time. You stayed out.')}
+  if(rc.form){R.from=R.cau?new Map(R.cau.at):null;rc.form=null;R.cau=null;R.pits=null;R.rejoin=null;R.ff=null}
+  M.green=true;rc.flag='green';rc.pit=null;rc.green=0;R.m=null;R.prev=null;armBlow()}
+ if(H.flag==='green'&&laps>0){
+  for(let i=laps-1;i>=0;i--){rc.lap=H.lap-i;rc.green=Math.max(1,H.green-i);
+   if(!me.out){const r=myLap(rc);CL.out.time=r.time;if(r.ev)CL.out.ev={id:Date.now()+i,type:r.ev[0],text:r.ev[1]}}}
+  M.lap=H.lap;CL.out.lap=H.lap;CL.out.groove=S.lane||'auto';CL.out.fuel=me.fuel;CL.out.dmg=me.dmg;CL.out.sheet=undefined;sendDrive()}
+ rc.lap=H.lap;rc.green=H.green;
+ if(H.flag==='pits'&&rc.pit&&!rc.pit.sent){if(!rc.pit.choose&&rc.pit.before)S.sheet={...rc.pit.before};rc.pit={why:rc.pit.why,sent:true}}
+ // the checkered flag: send the car to tech, then take the results
+ if(H.done&&!H.results&&!CL.out.final){rc.flag='checkered';rc.pit=null;CL.out.final={sheet:{...S.sheet},dmg:me.dmg||0,hits:me.hits||0};sendDrive()}
+ if(H.results&&!rc.done){rc.done=true;rc.flag='checkered';rc.pit=null;rc.call=null;rc.post=H.post&&{...H.post,rows:H.post.rows.map(r=>({...r,me:r.n===String(S.num)}))};
+  rc.finish=rc.order.indexOf(me)+1;addLog(me.out?`Did not finish. You are scored P${rc.finish}.`:me.dq?`Disqualified in tech. You are scored P${rc.finish}.`:rc.finish===1?'You won!':`You finished P${rc.finish}.`);
+  noteSave('r');stopRace();S.at++;save();draw();scrollTo(0,0);return}
+ save();drawRaceInfo();if(!R.crash)drawPit()}
+
+// ----- your calls -----
+function sendCall(lane){
+ const rc=S.race,p=rc.pit;CL.out.call={c:rc.cautions,sec:p.sec||0,lane,chose:true};CL.out.fuel=meCar().fuel;CL.out.dmg=meCar().dmg;sendDrive();
+ rc.pit={why:p.why,sent:true};save();drawPit()}
+const goRacing0=goRacing;
+goRacing=function(){
+ if(!S.mp)return goRacing0();
+ const rc=S.race,me=meCar(),p=rc.pit,T=laptime();if(!p||p.sent)return;
+ if(p.dnf){rc.pit=null;draw();return}
+ if(p.choose){sendCall('in');return}
+ let mySec=0;
+ if(isCup()){if(!canDo(cupCorners(p),me.spare))return;mySec=cupService(p,me)}
+ else{const corners=changing(p);if(!canDo(corners,me.spare))return;mySec=stopSeconds(p);
+  const turned=Object.keys(S.sheet).filter(k=>k!=='tape'&&typeof S.sheet[k]==='number'&&Math.abs(S.sheet[k]-p.before[k])>1e-9).map(k=>[k,S.sheet[k]-p.before[k]]);
+  doRepairs(me,p);
+  if(mySec){const x=costOf(corners);me.spare.L-=x.L;me.spare.R-=x.R;const was=trendAge(me),left=corners.length;if(left)me.x=(me.x||0)*(4-left)/4;corners.forEach(i=>{me.w[i]=0;if(S.terr&&S.alloc)S.terr[C[i]]=S.alloc[C[i]].shift()||0});if(left)me.x+=CARRY*Math.max(0,was-trendAge(me));
+   if(S.prep){const r=pitTires(corners,p.before);r.notes.forEach(addLog);mySec+=r.lost;if(corners.length)R.m=null}me.jugs||=newJugs();pour(me,p.cans);me.stops++}
+  S.sheet.fuel=me.fuel;S.car={...S.sheet};
+  if(turned.length){const cmp={...S.sheet};turned.forEach(([k,d])=>cmp[k]-=d);rc.judge={cmp,at:rc.lap+4};rc.radioHold=0}}
+ armBlow();R.m=null;
+ if(p.green){CL.out.green={id:Date.now(),sec:mySec+T*1.1};sendDrive();addLog(`You pitted under green (${p.tires==='0'?'no':p.tires} tires).`);rc.pit=null;save();draw();return}
+ rc.pit={why:p.why,choose:true,count:[0,0],before:{...S.sheet},sec:mySec};CL.out.call={c:rc.cautions,sec:mySec,lane:'in',chose:false};sendDrive();save();draw()};
+const restartLane0=restartLane;
+restartLane=function(lane,show){if(!S.mp)return restartLane0(lane,show);if(S.race.pit?.choose){addLog(`You chose the ${lane==='out'?'top':'bottom'}.`);sendCall(lane)}};
+const drawPit0=drawPit;
+drawPit=function(){
+ const p=S?.race?.pit;if(S?.mp&&p?.sent){const c=$('pitCard');c.hidden=!!R?.crash;c.innerHTML=live_()?.flag==='pits'?'<h2>Pit road is open</h2><p class="mut">The cars that pitted are coming down pit road. The green follows.</p>':'<h2>Call is in</h2><p class="mut">Waiting for the rest of the field. It moves on when everyone has called it, or in one minute.</p>';return}
+ drawPit0()};
+const finishRace0=finishRace;
+finishRace=function(){if(!S.mp)return finishRace0();S.race.pit=null;draw()};
+const raceFrame0=raceFrame;
+raceFrame=function(ts){
+ if(!S?.mp)return raceFrame0(ts);
+ if(!R||!S?.race||stage()!=='race'||$('game').hidden){stopRace();return}
+ const rc=S.race,dt=R.last?Math.min(.1,(ts-R.last)/1000):0,H=live_();R.last=ts;
+ if(!R.crash&&H&&!rc.wait){R.u=H.flag==='green'&&rc.flag==='green'&&!H.done?clamp((now_()-H.at)/(H.dur*1000),0,.999):0;moveField(dt);if(isCup()&&H.flag!=='green'&&H.flag!=='cone'&&!H.done)mpYellow(rc,H,dt);scoreLine()}
+ R.raf=requestAnimationFrame(raceFrame)};
+const drawRaceInfo0=drawRaceInfo;
+drawRaceInfo=function(){
+ drawRaceInfo0();if(!S?.mp)return;const rc=S.race,box=$('stageBox'),on=rc.breaks.length>0&&rc.flag!=='checkered';
+ $('spotBox').hidden=true;box.hidden=!on;if(on){const i=rc.breaks.findIndex(b=>rc.lap<=b),last=i<0,left=(last?rc.laps:rc.breaks[i])-rc.lap;$('stageLeft').textContent=left||'End';$('stageName').textContent=last?'Final stage':`Stage ${i+1}${left?' ends in':''}`}
+ if(rc.wait){$('raceRadio').innerHTML='<b>Race control:</b> Waiting for every car to reach the grid.'}
+ else if(meCar().out&&!rc.done)$('raceRadio').innerHTML=`<b>Crew:</b> ${esc(meCar().dnf||'Our day is done.')} You can watch the rest.`};
+
+// ----- the host: one field for everyone -----
+function asHost(H,job){
+ const keep=S.race,cau=caution;S.race=H;caution=(why,isBreak,hit)=>hostCaution(H,why,isBreak,hit||[]);
+ try{return job()}finally{S.race=keep;caution=cau}}
+const hlog=(H,text)=>{H.logN++;H.log.push([H.logN,text]);H.log=H.log.slice(-14)};
+function hostCaution(H,why,isBreak,hit,dmg){
+ if(H.flag!=='green'||H.done)return;
+ H.flag='yellow';H.cautions++;H.yAt=now_();H.show=[];standings();
+ const free=H.order.find(c=>!c.out&&c.down===1&&!hit.includes(c));
+ if(free){free.down=0;free.free=true;free.t=Math.max(...H.order.filter(c=>!c.out&&!c.down&&c!==free).map(c=>c.t))+.22;standings();why+=` #${free.n} gets the free pass.`}
+ const lead=H.order[0];
+ H.order.forEach((c,i)=>{leaveSide(c);if(!c.out)c.t=lead.t+i*.22;if(!c.h){c.fuel=Math.max(0,c.fuel-.12);if(!isCup())c.cool=(c.cool||0)+COOL_BACK}});
+ H.ev={why,hit:hit.map(c=>c.n),dmg:(dmg||[]).map(c=>c.n)};H.at=now_();H.since=now_();hlog(H,'Caution. '+why)}
+function newRace(){
+ const w=weekend(R_.meta),players=list(),field=[];
+ const own=S.race;
+ const cpu=(isCup()?cupRaceCars():raceCars()).map(c=>({...c,spare:sparesFor(raceTires()),led:0}));
+ if(!isCup()){setPace(cpu);own.wfall??=fallTable()}
+ const gas=raceStartFuel();cpu.forEach(c=>{if(jewel())c.fuel=cellGal()});
+ for(const p of players){const d=DRV[p.key];field.push({n:String(p.num),h:p.key,who:p.name,t:0,down:0,out:false,stops:0,led:0,dmg:0,fuel:gas,wk:1,wl:0,wr:0,q:p.q&&p.q.w===R_.meta.weekend?(p.q.ok?p.q.t:1e6+p.q.t):null,pace0:d?.time})}
+ const times=new Map(Object.values(R_.meta.cpuq&&R_.meta.cpuq.w===R_.meta.weekend?R_.meta.cpuq.list||{}:{}).map(c=>[String(c[0]),c[1]]));
+ for(const c of cpu)field.push({...c,n:String(c.n),q:times.get(String(c.n))??refTime()+(c.pace??c.off??.2)*scaleT()});
+ if(!w.quali)field.sort(()=>Math.random()-.5);else field.sort((a,b)=>(a.q??2e6)-(b.q??2e6));
+ field.forEach((c,i)=>{c.t=i*.22;c.row=i>>1;c.rl=i%2});
+ const H={id:R_.meta.weekend,laps:w.laps,ends:w.ends,breaks:w.ends,lap:0,green:0,flag:'green',cautions:0,order:field,log:[],logN:0,at:now_()+6000,dur:laptime()*1.3,leadTop:false,
+  wfall:own.wfall,fuel0:own.fuel0,fk:own.fk,grpNext:0,seen:{},start:field.map(c=>c.n)};
+ hlog(H,`${field.length} cars. Green flag coming.`);return H}
+function hostLap(H){
+ const T=laptime(),k=scaleT();
+ H.lap++;H.green++;
+ const pk=isCup()&&cupStyle(S.track)==='draft';
+ for(const c of H.order){if(c.out)continue;let lap;
+  if(c.h){const d=DRV[c.h];lap=d?.time??T+.25*k+gauss()*.06*k;if(isCup()&&!pk)lap+=cupLapAdj(H,c,T)}
+  else{const w=.4*c.wl+.6*c.wr;lap=T+((c.pace??c.off)+c.dmg)*k+(isCup()?R.fo*eff(w)*c.wk+R.fuelk*(c.fuel-11)+(pk?0:cupLapAdj(H,c,T)):rivalFall(c)*(c.fade??1)+rivalFuel(c))+gauss()*.06*k;c.wl++;c.wr++;c.fuel=Math.max(0,c.fuel-raceGal())}
+  c.lapT=lap;c.t+=lap}
+ if(pk||!sideRacing(H,k)){
+  if(pk)hostPack(H);
+  standings();H.order[0].led=(H.order[0].led||0)+1;
+  const lead=H.order[0];for(const c of H.order)if(!c.out&&c.t-lead.t>T){const n=Math.floor((c.t-lead.t)/T);c.down+=n;c.t-=n*T;hlog(H,`#${c.n} goes a lap down.`)}
+  standings();
+  for(const c of H.order){if(c.best==null||c.lapT<c.best){if(c.lapT>T*.9&&!c.out)c.best=c.lapT}
+   if(c.h||c.out||c.fuel>=raceGal())continue;
+   if(isCup()){c.t+=greenCost(T)+10;c.fuel=20;c.wl=c.wr=0;c.stops++}else{c.jugs||=newJugs();if(pour(c,{10:10,5:5})){c.t+=T*1.6;c.stops++}else{c.out=true;hlog(H,`#${c.n} is out of fuel.`)}}}
+  standings()}
+ if(H.lap>=H.laps){H.done=true;H.flag='checkered';H.at=now_();H.since=now_();hlog(H,`Checkered flag. #${H.order[0].n} takes it.`);return}
+ if(H.flag!=='green')return;
+ const stageN=H.ends.indexOf(H.lap);
+ if(stageN>=0){const top=H.order.filter(c=>!c.out).slice(0,5).map(c=>'#'+c.n);hlog(H,`Stage ${stageN+1} goes to ${top[0]}. Top five: ${top.join(', ')}.`);hostCaution(H,`Stage ${stageN+1} break.`,true,[]);return}
+ const late=H.laps-H.lap<=20,rate=(H.green<=8?(late?.08:.05):(late?.027:.018))*Math.sqrt(H.order.filter(c=>!c.out).length/24)*(isCup()?(isRoad()?.3:.6):1);
+ if(H.lap>2&&H.laps-H.lap>2&&Math.random()<rate)hostWreck(H)}
+// the draft at the big tracks: the same pack the single player race runs, on the host's phone
+function hostPack(H){
+ const by=new Map(H.order.map(c=>[c.n,c])),key=R_.code+R_.meta.weekend+'|'+H.cautions,keep=R.pack,auto=R.auto,log=H.log;
+ let P=R.hpKey===key?R.hp:null;
+ if(P){P.cars=P.cars.filter(x=>by.has(x.c.n));for(const x of P.cars)x.c=by.get(x.c.n)}
+ for(const c of H.order){const g=c.h?DRV[c.h]?.groove:null;c.want_=g&&g!=='auto'?{low:0,mid:1,high:2}[g]:null}
+ H.log=[];R.pack=P;R.auto=true;
+ try{packLap(H);R.hp=R.pack;R.hpKey=key}
+ finally{const said=H.log;H.log=log;R.pack=keep;R.auto=auto;for(const t of said.reverse())hlog(H,t.replace(/^Lap \d+: /,''));for(const c of H.order)delete c.want_}}
+// wrecks. Late models: where you run decides your chances. Drafting tracks: the big one
+function hostWreck(H){
+ const live=H.order.filter(c=>!c.out),dmg=[],hit=[];let what='';
+ if(bigOnes()&&live.length>10&&Math.random()<.6){
+  const n=Math.min(live.length-2,4+(Math.random()*9|0)),at=2+(Math.random()*Math.max(1,live.length-n-2)|0);let done=0;
+  // running up top or down on the bottom leaves somewhere to go
+  for(const c of live.slice(at,at+n)){const g=c.h?DRV[c.h]?.groove:null;if(c.h&&Math.random()<(g==='mid'?.15:.45))continue;hit.push(c);
+   if(c.h)dmg.push(c);else if(Math.random()<.3){c.out=true;done++}else c.dmg+=rnd(.05,.18)}
+  what=`The Big One! ${hit.length} cars are collected${done?`, ${done} done for the day`:''}`}
+ else{
+  let pool=live.slice(1).filter(c=>isCup()||!c.h);if(!pool.length)pool=live.slice(1);if(!pool.length)return;
+  const first=pool[Math.random()*pool.length|0],i=live.indexOf(first);hit.push(first);
+  if(Math.random()<.3){const o=[live[i+1],live[i-1]].find(o=>o&&o!==first&&(isCup()||!o.h));if(o)hit.push(o)}
+  if(!isCup())for(const c of live)if(c.h&&!hit.includes(c)&&caught(H,c,first))hit.push(c);
+  what=hit.map(c=>{const r=Math.random();if(!c.h&&r<.2){c.out=true;return`#${c.n} is done for the day`}if(c.h&&(!isCup()||r<.6)){dmg.push(c);return`#${c.n} has damage`}if(!c.h&&r<.6){c.dmg+=rnd(.05,.15);return`#${c.n} has damage`}return`#${c.n} spun`}).join(', ')}
+ hit.forEach(c=>{if(!c.out)c.t=Math.max(...live.filter(x=>x.down===c.down).map(x=>x.t))+.3});
+ hostCaution(H,what+'.',false,hit,dmg)}
+// what the players' own cars tell the race: spins, flat tires, empty tanks, green flag stops
+function hostNews(H){
+ let news=false;
+ for(const c of H.order){if(!c.h||c.out)continue;const d=DRV[c.h],seen=H.seen[c.h]??={};
+  if(!list().some(p=>p.key===c.h)){c.out=true;hlog(H,`#${c.n} left the race.`);news=true;continue}
+  if(!d)continue;if(d.dmg!=null)c.dmg=d.dmg;
+  if(d.green&&d.green.id!==seen.green){seen.green=d.green.id;c.t+=d.green.sec;c.stops++;hlog(H,`#${c.n} pits under green.`);news=true}
+  if(d.ev&&d.ev.id!==seen.ev){seen.ev=d.ev.id;news=true;const{type,text}=d.ev;
+   if(type==='out'){c.out=true;hlog(H,`#${c.n} ${text}.`)}
+   else if(type==='broke'){c.out=true;hlog(H,`#${c.n} is out. ${text}`);hostCaution(H,`#${c.n} is out: ${text}`,false,[c])}
+   else if(H.flag==='green'){const tail=()=>Math.max(...H.order.filter(x=>!x.out&&x.down===c.down).map(x=>x.t))+.3;
+    if(type==='stall'){c.stops++;hostCaution(H,`#${c.n} ${text}.`,false,[c]);c.down++;c.t=tail()}else{c.t=tail();hostCaution(H,`#${c.n} ${text}.`,false,[c])}}}}
+ if(news)asHost(H,standings);return news}
+// everyone has called it: run the stops, then line them up by the lanes they chose
+function hostRestart(H){
+ const T=laptime(),togo=H.laps-H.lap,stops=[],stay=[];
+ H.order.forEach((c,i)=>{if(c.out)return;
+  if(c.h){const call=DRV[c.h]?.call,mine=call&&call.c===H.cautions;c.want=mine?call.lane:'in';if(mine&&call.sec){c.stops++;stops.push({c,s:call.sec+gauss()*.8})}else stay.push(c);return}
+  if(isCup()){const call=cupAiCall(c,togo);if(call){if(call.take){c.spare.R-=2;c.wr=0}if(call.take===4){c.spare.L-=2;c.wl=0}c.fuel=20;c.stops++;c.dmg*=.6;stops.push({c,s:call.s+i*.01})}else stay.push(c);return}
+  c.jugs||=newJugs();const short=togo*raceGal()+1-c.fuel,need=short>0&&(c.jugs[10]>.5&&c.fuel<14||c.jugs[5]>.5&&c.fuel<18),worn=c.wr>rnd(25,70);let take=0;
+  if(worn&&togo>6&&c.spare.R>=2)take=c.spare.L>=2&&c.wl>rnd(50,120)&&togo>25?4:2;
+  if(c.dmg>.12&&!take&&c.spare.R>=2)take=2;
+  if(take||need){c.wr=take?0:c.wr;if(take)c.spare.R-=2;if(take===4){c.wl=0;c.spare.L-=2}if(short>0){const ten=c.jugs[10]>.5&&c.fuel<14&&(short>5||!(c.jugs[5]>.5));pour(c,{10:ten?10:0,5:!ten||short>10&&c.fuel<=CELL-15?5:0})}c.stops++;c.dmg*=.6;stops.push({c,s:(take===4?20:take===2?12:8)+gauss()*1.2+i*.02})}else stay.push(c)});
+ stops.sort((a,b)=>a.s-b.s);
+ const line=[...stay,...stops.map(x=>x.c)].sort((a,b)=>a.down-b.down||(a.free?1:0)-(b.free?1:0)),count=[0,0],pref=prefLane();
+ line.forEach((c,i)=>{c.rl=c.h?(c.want==='out'?1:0):aiLane(count,i===0);c.row=count[c.rl]++;delete c.free;delete c.want});
+ const order=[...line].sort((a,b)=>a.down-b.down||a.row-b.row||(a.row?(a.rl===pref?0:1)-(b.rl===pref?0:1):line.indexOf(a)-line.indexOf(b))),lead=Math.min(...order.map(c=>c.t));
+ if(order[1]&&order[1].row===0&&order[1].down===order[0].down&&Math.random()<.28)[order[0],order[1]]=[order[1],order[0]];
+ order.forEach((c,i)=>{leaveSide(c);c.t=lead+i*.22});H.order=[...order,...H.order.filter(c=>c.out)];
+ H.leadTop=H.order[0].rl===1;hlog(H,`${stops.length} car${stops.length===1?'':'s'} pitted.`);
+ if(isCup()&&stops.length){H.flag='pits';H.show=stops.map(x=>x.c.n);H.pitAt=now_()}else hostCone(H)}
+function hostGreen(H){H.flag='green';H.green=0;H.show=[];H.at=now_()+2500;H.dur=laptime()*1.3;hlog(H,'Green flag.')}
+// Next Gen: scales for all five, the rear end for the top three, pressures for the winner and one side for second and third
+const ngPlan=level=>['Weight',...level==='Brief'?[]:['Rear toe'],...level==='Winner'?['Left side pressures','Right side pressures']:level==='Thorough'?drawSome(['Left side pressures','Right side pressures'],1):[]];
+// weighed with the tank topped back off, so burned fuel never counts against anyone
+const ngFails=plan=>cupTech({...actual(S.sheet),fuel:20}).filter(x=>plan.includes(x[0])&&!x[1]).map(x=>`${x[0].toLowerCase()} ${x[2]}`).join('; ');
+// post-race tech: the top five, humans on their own setups
+function hostTech(H){
+ {
+  const passed=[],dq=[],rows=[],odds=isDerbyRace()?PT_DERBY:PT_ODDS;
+  H.order.slice(0,5).filter(c=>!c.out).forEach(c=>{
+   const level=PT_LEVEL[passed.length],fin=c.h?DRV[c.h]?.final:null,damaged=fin?fin.dmg>0||fin.hits>0:c.dmg>0;let why='',plan;
+   if(fin){const keep=S.sheet;S.sheet=fin.sheet;try{plan=isCup()?ngPlan(level):postPlan(level,damaged);why=isCup()?ngFails(plan):postFails(plan,level)}finally{S.sheet=keep}}
+   else{plan=isCup()?ngPlan(level):postPlan(level,damaged);if(!c.h&&dq.length<PT_MAX&&Math.random()<odds[level]){const w=drawSome(plan.filter(x=>x!=='Left side'),1)[0];why=w==='Weight'?'light on the scales':w==='Heights'?'outside the ride height rule':'failed '+(isCup()?w.toLowerCase():ptName(w))}}
+   (why?dq:passed).push(c);
+   rows.push({n:c.n,level,pos:passed.length+(why?1:0),why,waived:!isCup()&&damaged&&level!=='Brief',checked:c.h&&!fin?'No car to check':plan.map(isCup()?x=>x==='Weight'?'scales':x.toLowerCase():ptName).filter(Boolean).join(', ')});
+   hlog(H,why?`Post-race tech: #${c.n} is disqualified, ${why}.`:`Post-race tech: #${c.n} passes.`)});
+  if(dq.length){const rest=H.order.filter(c=>!dq.includes(c));let at=rest.length;while(at&&(rest[at-1].out||rest[at-1].down))at--;rest.splice(at,0,...dq);H.order=rest;dq.forEach(c=>c.dq=true)}
+  H.post={rows,min:2800-H.laps}}
+ H.results=true}
+function hostTick(){
+ if(!raceOn()||!hosting()||stage()!=='race'||!CL)return;setupRace();
+ let H=live_();
+ if(!H){
+  // wait for everybody to reach the grid, or go without them after a minute
+  hostSince||=Date.now();
+  if(!list().every(p=>DRV[p.key]?.grid===R_.meta.weekend)&&Date.now()-hostSince<60000)return;
+  hostSince=0;H=newRace();post(H);return}
+ if(H.results)return;
+ H=JSON.parse(RSraw);let changed=false;
+ if(H.done){
+  const waiting=H.order.slice(0,5).some(c=>c.h&&!c.out&&!DRV[c.h]?.final&&list().some(p=>p.key===c.h));
+  if(!waiting||now_()-H.since>10000){asHost(H,()=>hostTech(H));changed=true}}
+ else{
+  changed=hostNews(H);
+  if(H.flag==='green'){if(now_()-H.at>=H.dur*1000){asHost(H,()=>hostLap(H));if(H.flag==='green'&&!H.done){H.at=now_();H.dur=laptime()}changed=true}}
+  else if(H.flag==='pits'){// green once the host has watched every stop come out, or after a time limit if his screen is asleep
+   const Y=R.mpy,through=Y&&Y.c===H.cautions&&now_()-H.pitAt>3000&&H.show.every(n=>Y.done.has(n)||!H.order.some(c=>c.n===n&&!c.out));
+   if(through||now_()-H.pitAt>PIT_MS){asHost(H,()=>hostCone(H));changed=true}}
+  else if(H.flag==='cone'){// green once the host has watched them all through, or after a time limit
+   const through=(R.coneDone===H.cautions||stillMotion())&&now_()-H.coneAt>3000;
+   if(through||now_()-H.coneAt>CONE_MS){asHost(H,()=>hostGreen(H));changed=true}}
+  else{const all=H.order.every(c=>!c.h||c.out||DRV[c.h]?.call?.c===H.cautions&&DRV[c.h].call.chose);
+   if(now_()-H.since>60000||all&&now_()-H.since>6000){asHost(H,()=>hostRestart(H));changed=true}}}
+ if(changed)post(H)}
+function post(H){const raw=JSON.stringify(H);RSraw=raw;RS=JSON.parse(raw);fb.D.set(fb.at(path('race')),raw).catch(fail)}
+
 let count=0;
 function draw_(){
+ if(inGarage){if(!R_||R_.meta.state!=='go')leaveGarage();else{sync();return}}
  $('mpJoin').hidden=!!R_;$('mpChoose').hidden=!!mode;$('mpForm').hidden=!mode;$('mpMake').hidden=mode!=='host';$('mpCodeForm').hidden=mode!=='join';$('mpRoom').hidden=!R_;$('mpBack').textContent=R_?'◀ Leave race':mode?'◀ Back':'◀ Menu';
  clearTimeout(count);if(!R_)return;
  const all=list(),host=hosting(),go=R_.meta.state==='go',ready=all.length>0&&all.every(p=>p.ready);
@@ -4737,20 +5207,31 @@ function draw_(){
  if(document.activeElement!==$('mpNum'))$('mpNum').value=R_.num??'';
  $('mpWho').replaceChildren(...all.map((p,i)=>el('li',{className:p.key===R_.key?'me':''},el('b',{},'#'+String(p.num??'–').slice(0,3)),el('span',{},String(p.name||'Driver').slice(0,16)+(i?'':' · host')+(p.key===R_.key?' (you)':'')),el('i',{className:p.ready?'ok':''},p.ready?'Ready':'Not ready'))));
  const w=weekend(R_.meta),plan=sessions(w),step=Math.min(R_.meta.step||0,plan.length-1),edit=host&&!go;
- const opts=(id,choices,value,key)=>$(id).replaceChildren(...choices.map(([v,t])=>el('button',{type:'button',className:v===value?'on':'',disabled:!edit,onclick:()=>{if(v===value)return;if(key==='series'){const t0=SERIES[v].tracks[0];change({series:v,track:t0[0],laps:t0[1]})}else change({[key]:v})}},t)));
+ times(w);$('mpGarage').hidden=!go;
+ const opts=(id,choices,value,key)=>$(id).replaceChildren(...choices.map(([v,t])=>el('button',{type:'button',className:v===value?'on':'',disabled:!edit,onclick:()=>{if(v===value)return;if(key==='series'){const t0=SERIES[v].tracks[0];change({series:v,track:t0[0],laps:t0[1],size:null,sets:null,crown:false,...EVEN})}else change({[key]:v,...(key==='parts'?EVEN:{})})}},t)));
  $('mpSet').hidden=!edit;$('mpWho_sets').textContent=go?SERIES[w.series].n+' at '+w.track+', '+w.laps+' laps':edit?'You’re hosting, so you set it up.':'Your host is setting this up.';
  opts('mpSeries',[['late','Late Model'],['ng','Next Gen']],w.series,'series');
  opts('mpPrac',[[0,'None'],[1,'1'],[2,'2'],[3,'3']],w.practices,'practices');
  opts('mpQual',[[true,'Yes'],[false,'No']],w.quali,'quali');
+ opts('mpBots',[[false,'None'],[true,'Fill the field']],w.cpu,'cpu');
  const sel=$('mpTrack');if(sel.dataset.s!==w.series){sel.dataset.s=w.series;sel.replaceChildren(...SERIES[w.series].tracks.map(t=>new Option(t[0],t[0])))}sel.value=w.track;
  if(document.activeElement!==$('mpLaps'))$('mpLaps').value=w.laps;
  $('mpCap').textContent=w.track+' runs up to '+w.cap+' laps.';$('mpLess').disabled=w.laps<=10;$('mpMore').disabled=w.laps>=w.cap;
+ $('mpSetN').textContent=setText(w.tires);$('mpSetLess').disabled=w.tires<=4;$('mpSetMore').disabled=w.tires>=MOSTSETS[w.series]*4;$('mpSetRule').disabled=w.picked===null;
+ $('mpSetNote').textContent=w.picked?'Picked by you, counting the set you start on.':w.series==='ng'?(['Circuit of the Americas','Dover','Michigan','Kansas'].includes(w.track)?'An estimate for '+w.track+' from similar tracks':'The 2026 allotment for '+w.track)+', counting the set you start on.':'The late model rule for this many laps, counting the set you start on.';
+ $('mpCrownBox').hidden=!w.big;if(w.big){$('mpCrownName').textContent=w.big.n+' (crown jewel rules)';opts('mpCrown',[[false,'No'],[true,'Yes']],w.crown,'crown')}
+ opts('mpStages',[[false,'No'],[true,'Yes']],w.stages,'stages');
+ $('mpStageBox').hidden=!w.stages;opts('mpParts',[2,3,4,5].filter(n=>n<=w.mostParts).map(n=>[n,String(n)]),w.parts,'parts');
+ const ends=$('mpEnds');if(ends.dataset.n!==String(w.ends.length)){ends.dataset.n=w.ends.length;ends.replaceChildren(...w.ends.map((_,i)=>el('label',{},'Stage '+(i+1)+' ends on lap',el('input',{inputMode:'numeric',maxLength:3,onchange:e=>setEnd(i,e.target.value)}))),...(w.ends.length?[el('small',{className:'mut'},'The last stage ends at the finish.')]:[]))}
+ ends.querySelectorAll('input').forEach((x,i)=>{if(document.activeElement!==x)x.value=w.ends[i]});
  // a length for each practice; the lists are only rebuilt when the number or the choices change
  const lens=$('mpLens');if(lens.dataset.n!==String(w.practices)){lens.dataset.n=w.practices;lens.replaceChildren(...Array.from({length:w.practices},(_,i)=>el('label',{},(w.practices>1?'Practice '+(i+1):'Practice')+' length',el('select',{onchange:e=>change({['p'+i]:+e.target.value})},...[...LENGTHS,...(w.practices===1?[LONG]:[])].map(m=>new Option(span(m),m))))))}
  lens.querySelectorAll('select').forEach((x,i)=>x.value=w.mins[i]);
+ const bots=computers(w,all);$('mpField').hidden=!w.cpu;$('mpSize').textContent=w.size;$('mpFewer').disabled=w.size<=Math.max(2,all.length);$('mpBigger').disabled=w.size>=w.most;
+ $('mpCpu').replaceChildren(...(bots.length?[el('p',{className:'mut'},bots.length+' computer car'+(bots.length>1?'s':'')+' · '+(all.length+bots.length)+' in the field'),el('div',{},...bots.map(n=>el('span',{},'#'+n)))]:[]));
  // everyone sees the same order of the day
  const head=go||edit?[]:[el('li',{className:'head'},SERIES[w.series].n+' · '+w.track+' · '+w.laps+' laps')];
- $('mpPlan').replaceChildren(...head,...plan.map((p,i)=>el('li',{className:go?i===step?'now':i<step?'done':'':''},p.n+(p.n==='Race'?' · '+w.laps+' laps':p.min?' · '+span(p.min):''))));
+ $('mpPlan').replaceChildren(...head,...plan.map((p,i)=>el('li',{className:go?i===step?'now':i<step?'done':'':''},p.n==='Race'?raceText(w):p.n+(p.min?' · '+span(p.min):''))));
  $('mpReady').hidden=go;$('mpReady').textContent=R_.ready?'Ready ✓ (tap to undo)':'Ready';
  $('mpStart').hidden=go||!host;$('mpStart').disabled=!ready;$('mpStart').textContent=ready?'Start the weekend':'Waiting for everyone to be ready';
  $('mpGrid').hidden=!go;$('mpAgain').hidden=!host;$('mpNext').hidden=!host||!go||step>=plan.length-1;$('mpNext').textContent=go&&step<plan.length-1?'Next: '+plan[step+1].n:'';
@@ -4759,10 +5240,10 @@ function draw_(){
   if(now.min){ // practice runs on the clock, the same one for everybody
    const tick=()=>{const left=Math.max(0,Math.min(now.min*60,Math.ceil(now.min*60-since()/1000))),h=left/3600|0,m=left/60%60|0,sec=String(left%60).padStart(2,'0');
     $('mpFlag').textContent=left?(h?h+':'+String(m).padStart(2,'0'):m)+':'+sec:'';if(left)$('mpFlag').removeAttribute('aria-label');else{$('mpFlag').setAttribute('role','img');$('mpFlag').setAttribute('aria-label','Checkered flag')}$('mpFlag').classList.toggle('over',!left);
-    $('mpNote').textContent=left?now.n+' is on the clock for everyone. Driving it is the next update.':now.n+' is over. '+(host?'Start the next session when you’re ready.':'Waiting for your host.');
+    $('mpNote').textContent=left?now.n+' is on the clock. Go to your garage to work on your car.':now.n+' is over. '+(host?'Start the next session when you’re ready.':'Waiting for your host.');
     if(left)count=setTimeout(tick,250)};tick();return}
-  if(now.n!=='Race'){$('mpFlag').textContent=now.n;$('mpNote').textContent='Everyone is in qualifying together. Driving the laps is the next update.';return}
-  $('mpNote').textContent='Everyone made it to the grid. The racing itself is the next update.';
+  if(now.n!=='Race'){$('mpFlag').textContent=now.n;$('mpNote').textContent='Take your car through tech, then run your two laps.';return}
+  $('mpNote').textContent=(bots.length?'Everyone made it to the grid, with '+bots.length+' computer cars.':'Everyone made it to the grid.')+' Go to your garage to take the grid.';
   const tick=()=>{const left=Math.ceil((4000-since())/1000);$('mpFlag').textContent=left>0?String(Math.min(3,left)):'GREEN FLAG';if(left>0)count=setTimeout(tick,200)};tick()}}
 
 let mode=null; // host or join, picked before there's a room
